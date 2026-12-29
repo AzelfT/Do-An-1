@@ -1,0 +1,38 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Conversation;
+use App\Models\Course;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+/** Mọi trang chính phải hiển thị được (bắt lỗi cú pháp Blade, biến thiếu...). */
+class PagesRenderTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_main_pages_render_for_each_role(): void
+    {
+        $course = Course::create(['code' => 'CTDL', 'name' => 'Cấu trúc dữ liệu']);
+        $admin = User::factory()->create(['role' => 'admin']);
+        $lecturer = User::factory()->create(['role' => 'lecturer']);
+        $student = User::factory()->create(['role' => 'student']);
+        $course->users()->attach($lecturer->id, ['role_in_course' => 'lecturer']);
+        $course->users()->attach($student->id, ['role_in_course' => 'student']);
+        $conversation = Conversation::create(['user_id' => $student->id, 'course_id' => $course->id, 'title' => 'Hỏi thử']);
+        $conversation->messages()->create(['role' => 'user', 'content' => 'Quick Sort là gì?']);
+        $conversation->messages()->create(['role' => 'assistant', 'content' => 'Là thuật toán chia để trị [1].']);
+
+        $this->get('/login')->assertOk()->assertSee('Trợ lý học tập ảo');
+        $this->actingAs($student)->get('/chat')->assertOk()->assertSee('Xin chào');
+        $this->actingAs($student)->get("/chat/{$conversation->id}")->assertOk()->assertSee('Hỏi thử');
+        $this->actingAs($lecturer)->get("/documents/{$course->id}")->assertOk();
+        $this->actingAs($lecturer)->get("/courses/{$course->id}/analytics")->assertOk();
+        $this->actingAs($admin)->get('/admin/courses')->assertOk()->assertSee('Vai trò trong môn');
+        $this->actingAs($admin)->get('/admin/users')->assertOk();
+        $this->actingAs($admin)->get('/admin/settings')->assertOk();
+        $this->actingAs($student)->get('/profile')->assertOk();
+    }
+}

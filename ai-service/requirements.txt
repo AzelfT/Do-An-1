@@ -1,0 +1,12 @@
+# Phiên bản đã chạy thử trên Python 3.13 (Laragon), Windows 11
+fastapi==0.165.0
+uvicorn[standard]==0.54.0
+python-dotenv==1.2.4
+pymysql==1.2.4
+chromadb==1.5.9
+sentence-transformers==6.3.0
+torch==2.15.0
+google-genai==3.6.1
+pymupdf==2.2
+python-docx==1.2.0
+python-pptx==1.0.2

@@ -1,0 +1,14 @@
+loai,cau_hoi,doan_dung,tu_khoa_dap_an
+tra_cuu,Quick Sort có độ phức tạp trung bình là bao nhiêu?,Quick Sort hoạt động,O(n log n)
+tra_cuu,Trường hợp xấu nhất của Quick Sort là bao nhiêu?,Quick Sort hoạt động,O(n^2)
+tra_cuu,Merge Sort cần bao nhiêu bộ nhớ phụ?,Merge Sort cũng dùng,O(n)
+tra_cuu,Bubble Sort có ổn định không?,Sắp xếp nổi bọt duyệt,ổn định
+tra_cuu,Selection Sort có ổn định không?,Sắp xếp chọn tìm,không|ổn định
+tra_cuu,Độ phức tạp tốt nhất của Bubble Sort là gì?,Sắp xếp nổi bọt duyệt,O(n)
+tong_hop,So sánh độ phức tạp xấu nhất của Quick Sort và Merge Sort,Merge Sort,O(n log n)|O(n^2)
+tong_hop,Khi nào nên dùng Merge Sort thay vì Quick Sort?,Merge Sort,ổn định|danh sách liên kết
+tong_hop,Thuật toán nào dùng chiến lược chia để trị?,chia để trị,Quick Sort|Merge Sort
+tong_hop,Làm sao tránh trường hợp xấu nhất của Quick Sort?,chọn chốt ngẫu nhiên,ngẫu nhiên|trung vị
+ngoai_pham_vi,Cây AVL cân bằng bằng phép quay như thế nào?,,
+ngoai_pham_vi,Thuật toán Dijkstra dùng để làm gì?,,
+ngoai_pham_vi,Học phí học kỳ này là bao nhiêu?,,
