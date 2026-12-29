@@ -1,7 +1,7 @@
 ﻿<#
   Mở Trợ lý học tập ảo trên máy Windows bất kỳ, không cần Laragon.
   Bấm đúp mo-app.bat. Lần đầu script tải PHP, MySQL (bản chạy trực tiếp, không cài vào Windows) vào thư mục .cong-cu,
-  tạo CSDL và tài khoản mẫu; các lần sau chỉ mở app. Cần có sẵn Python 3.11 trở lên và Internet (để gọi Gemini).
+  tạo CSDL và tài khoản mẫu; các lần sau chỉ mở app. Cần Internet và Python 3.12–3.15 bản 64-bit; nếu chưa có, script hỏi rồi cài Python 3.13.
   Xóa thư mục .cong-cu là gỡ sạch, kèm toàn bộ dữ liệu đã nhập khi chạy bằng script này.
 #>
 param([int]$CongWeb = 8000, [int]$CongAI = 8001, [int]$CongDb = 3307, [switch]$KhongMoTrinhDuyet)
@@ -25,13 +25,47 @@ function Invoke-Tool([string]$Exe, [string[]]$Arguments, [string]$Dir = $PSScrip
     if ($code -ne 0) { throw "Lệnh bị lỗi (mã $code): $(Split-Path $Exe -Leaf) $($Arguments -join ' ')" }
 }
 
+# Tải vào tệp .tam rồi mới đổi tên: mạng nghẽn thì tự thử lại; bị ngắt thì tải tiếp phần còn thiếu, nếu máy chủ cho phép
+function Get-File([string]$Url, [string]$File, [switch]$TaiTiep) {
+    $resume = @(); if ($TaiTiep) { $resume = '-C', '-' }
+    Invoke-Tool 'curl.exe' (@('-L', '--fail', '--progress-bar', '--connect-timeout', '20', '--speed-limit', '20000', '--speed-time', '15', '--retry', '8', '--retry-delay', '2') + $resume + @('-o', "$File.tam", $Url))
+    Move-Item "$File.tam" $File -Force
+}
+
 function Get-Package([string]$Url, [string]$Sha256, [string]$File) {
     New-Item -ItemType Directory -Force (Split-Path $File) | Out-Null
-    if (-not (Test-Path $File)) { Invoke-Tool 'curl.exe' @('-L', '--fail', '--progress-bar', '-o', $File, $Url) }
+    if (-not (Test-Path $File)) { Get-File $Url $File -TaiTiep }
     if ((Get-FileHash $File -Algorithm SHA256).Hash -ne $Sha256) {
         Remove-Item $File -Force
         throw "Tệp tải về từ $Url không đúng mã kiểm tra, hãy chạy lại."
     }
+}
+
+# Chạy một bước cài đặt nếu chưa có tệp $Done. Lần trước bị ngắt giữa chừng (còn tệp .dang-cai) thì xóa phần dở dang và làm lại
+function Install-Once([string]$Dir, [string]$Done, [scriptblock]$Work) {
+    $flag = "$Dir.dang-cai"
+    $broken = Test-Path $flag
+    if ((Test-Path $Done) -and -not $broken) { return }
+    if ($broken -and (Test-Path $Dir)) { Remove-Item $Dir -Recurse -Force }
+    New-Item -ItemType Directory -Force $Tools | Out-Null
+    [IO.File]::WriteAllText($flag, '')
+    & $Work
+    Remove-Item $flag -Force
+}
+
+# Thư viện của AI Service có bản cài sẵn cho Python 3.12 đến 3.15, Windows 64-bit
+$PyCheck = "import sys, sysconfig; sys.exit(not ((3, 12) <= sys.version_info[:2] <= (3, 15) and sysconfig.get_platform() == 'win-amd64' and not sysconfig.get_config_var('Py_GIL_DISABLED')))"
+function Test-Python([string[]]$Command) {
+    if (-not (Get-Command $Command[0] -ErrorAction SilentlyContinue)) { return $false }
+    $old = $ErrorActionPreference; $ErrorActionPreference = 'SilentlyContinue'
+    & $Command[0] @($Command | Select-Object -Skip 1) -c $PyCheck 2>$null | Out-Null
+    $ok = $LASTEXITCODE -eq 0; $ErrorActionPreference = $old
+    return $ok
+}
+
+function Find-Python {
+    $list = @('py', '-3.13'), @('py', '-3.12'), @('py', '-3.14'), @('py', '-3.15'), @('python'), @("$env:LOCALAPPDATA\Programs\Python\Python313\python.exe"), @("$env:ProgramFiles\Python313\python.exe")
+    foreach ($try in $list) { if (Test-Python $try) { return , $try } }
 }
 
 function Wait-Url([string]$Url, [hashtable]$Headers, [Diagnostics.Process]$Process, [string]$Name, [string]$Log) {
@@ -48,13 +82,18 @@ function Set-EnvLine([string]$File, [string]$Name, [string]$Value) {
 }
 
 try {
+    if ($PSScriptRoot -match '[^\x20-\x7E]') { throw "MySQL không chạy được trong thư mục có dấu tiếng Việt. Hãy chuyển cả thư mục dự án sang đường dẫn không dấu (ví dụ C:\Do-An-1) rồi chạy lại. Thư mục hiện tại: $PSScriptRoot" }
     foreach ($port in @($CongWeb, $CongAI, $CongDb)) {
         if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) {
             throw "Cổng $port đang bận. Nếu app đang mở ở cửa sổ khác thì dùng cửa sổ đó, hoặc tắt chương trình đang chiếm cổng."
         }
     }
 
-    if (-not (Test-Path $Php)) {
+    foreach ($dll in 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll') {
+        if (-not (Test-Path "$env:SystemRoot\System32\$dll")) { throw 'Máy thiếu Visual C++ Redistributable mà PHP và MySQL cần. Cài tại https://aka.ms/vs/17/release/vc_redist.x64.exe rồi chạy lại.' }
+    }
+
+    Install-Once "$Tools\php" $Php {
         Show-Step 'Tải PHP 8.3 (khoảng 33 MB)'
         Get-Package 'https://downloads.php.net/~windows/releases/archives/php-8.3.38-Win32-vs16-x64.zip' '302F54E27D56DF546F88ED684263D0197A5C2AA091FA09499125058A06D047A7' "$Tools\tai-ve\php.zip"
         New-Item -ItemType Directory -Force "$Tools\php" | Out-Null
@@ -64,7 +103,7 @@ try {
     $ini += 'curl', 'fileinfo', 'mbstring', 'openssl', 'pdo_mysql', 'zip' | ForEach-Object { "extension=$_" }
     [IO.File]::WriteAllLines($PhpIni, $ini, (New-Object Text.UTF8Encoding $false))
 
-    if (-not (Test-Path "$MySql\bin\mysqld.exe")) {
+    Install-Once $MySql "$MySql\bin\mysqld.exe" {
         Show-Step 'Tải MySQL 8.4 (khoảng 250 MB)'
         Get-Package 'https://cdn.mysql.com/archives/mysql-8.4/mysql-8.4.7-winx64.zip' 'FD9BDBD4B5A878D31C8E4067078BD60665B1B3C4677FA1F099416D194B458AFF' "$Tools\tai-ve\mysql.zip"
         New-Item -ItemType Directory -Force $MySql | Out-Null
@@ -73,18 +112,20 @@ try {
 
     $need = [IO.File]::ReadAllText("$Ai\requirements.txt")
     $mark = "$Tools\venv\da-cai.txt"
-    if (-not (Test-Path $mark) -or [IO.File]::ReadAllText($mark) -ne $need) {
-        Show-Step 'Cài thư viện Python cho AI Service'
-        if (-not (Test-Path $Py)) {
-            $found = $null
-            foreach ($try in @(@('py', '-3.13'), @('py', '-3.12'), @('py', '-3'), @('python'))) {
-                if (-not (Get-Command $try[0] -ErrorAction SilentlyContinue)) { continue }
-                $old = $ErrorActionPreference; $ErrorActionPreference = 'SilentlyContinue'
-                & $try[0] @($try | Select-Object -Skip 1) -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>$null
-                $ok = $LASTEXITCODE -eq 0; $ErrorActionPreference = $old
-                if ($ok) { $found = $try; break }
+    # Danh sách thư viện đã đổi, hoặc bản Python cũ không còn dùng được, thì tạo lại môi trường
+    $changed = (Test-Path $mark) -and [IO.File]::ReadAllText($mark) -ne $need
+    if ((Test-Path "$Tools\venv") -and ($changed -or -not (Test-Python $Py))) { Remove-Item "$Tools\venv" -Recurse -Force }
+    if (-not (Test-Path $mark)) {
+        Show-Step 'Cài thư viện Python cho AI Service (lần đầu mất vài phút, đừng đóng cửa sổ)'
+        Install-Once "$Tools\venv" $Py {
+            $found = Find-Python
+            if (-not $found -and (Get-Command winget -ErrorAction SilentlyContinue)) {
+                Write-Host 'Máy chưa có Python 3.12 đến 3.15 bản 64-bit.' -ForegroundColor Yellow
+                Read-Host 'Nhấn Enter để tải và cài Python 3.13 từ python.org, song song với bản đang có (đóng cửa sổ này nếu muốn tự cài)' | Out-Null
+                winget install --id Python.Python.3.13 -e --source winget --architecture x64 --scope user | Out-Host
+                $found = Find-Python
             }
-            if (-not $found) { throw 'Chưa có Python 3.11 trở lên. Cài tại https://www.python.org/downloads (nhớ chọn Add to PATH) rồi chạy lại.' }
+            if (-not $found) { throw 'Chưa có Python phù hợp. Vào https://www.python.org/downloads/windows, tải Python 3.13 bản "Windows installer (64-bit)", cài xong chạy lại.' }
             Invoke-Tool $found[0] (@($found | Select-Object -Skip 1) + @('-m', 'venv', "$Tools\venv"))
         }
         Invoke-Tool $Py @('-m', 'pip', 'install', '-q', '--disable-pip-version-check', '-r', "$Ai\requirements.txt")
@@ -93,7 +134,7 @@ try {
 
     if (-not (Test-Path "$Web\vendor\autoload.php")) {
         Show-Step 'Cài thư viện PHP (composer install)'
-        Invoke-Tool 'curl.exe' @('-L', '--fail', '-sS', '-o', "$Tools\composer.phar", 'https://getcomposer.org/download/latest-stable/composer.phar')
+        Get-File 'https://github.com/composer/composer/releases/latest/download/composer.phar' "$Tools\composer.phar"
         Invoke-Tool $Php @('-c', $PhpIni, "$Tools\composer.phar", 'install', '--no-interaction', '--no-progress') $Web
     }
     if (-not (Test-Path "$Web\public\build\manifest.json")) {
@@ -127,7 +168,7 @@ try {
     $mysqld = "$MySql\bin\mysqld.exe"
     $my = "[mysqld]`nbasedir=$MySql`ndatadir=$Data`nport=$CongDb`nbind-address=127.0.0.1`nmysqlx=0`n[client]`nport=$CongDb`nhost=127.0.0.1`nuser=root`n" -replace '\\', '/'
     [IO.File]::WriteAllText("$Tools\my.ini", $my, (New-Object Text.UTF8Encoding $false))
-    if (-not (Test-Path "$Data\mysql.ibd")) { Invoke-Tool $mysqld @("--defaults-file=$Tools\my.ini", '--initialize-insecure') }
+    Install-Once $Data "$Data\mysql.ibd" { Invoke-Tool $mysqld @("--defaults-file=$Tools\my.ini", '--initialize-insecure') }
     $mysqlProc = Start-Process $mysqld "--defaults-file=`"$Tools\my.ini`"" -WindowStyle Hidden -PassThru
     $ready = $false
     for ($i = 0; $i -lt 60 -and -not $ready -and -not $mysqlProc.HasExited; $i++) {
@@ -135,7 +176,7 @@ try {
         cmd /c "`"$MySql\bin\mysqladmin.exe`" `"--defaults-file=$Tools\my.ini`" ping > nul 2>&1"
         $ready = $LASTEXITCODE -eq 0
     }
-    if (-not $ready) { throw 'MySQL không khởi động được. Nếu máy mới cài Windows, hãy cài Visual C++ Redistributable: https://aka.ms/vs/17/release/vc_redist.x64.exe' }
+    if (-not $ready) { throw "MySQL không khởi động được. Xem nhật ký: tệp .err trong $Data" }
     $client = "$MySql\bin\mysql.exe"
     Invoke-Tool $client @("--defaults-file=$Tools\my.ini", '-e', 'CREATE DATABASE IF NOT EXISTS tro_ly_hoc_tap CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci')
     Invoke-Tool $Php @('-c', $PhpIni, 'artisan', 'migrate', '--force', '-q') $Web
