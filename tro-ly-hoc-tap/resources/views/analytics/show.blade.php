@@ -1,7 +1,7 @@
 <x-app-layout>
     <x-slot name="title">Thống kê</x-slot>
     <x-slot name="header">
-        <x-page-header :title="'Thống kê câu hỏi · '.$course->code" :subtitle="$course->name"
+        <x-page-header :title="'Thống kê · '.$course->code" :subtitle="$course->name"
                        icon="M4 20V10m6 10V4m6 16v-7m4 7H2">
             @if ($courses->count() > 1)
                 <select aria-label="Chọn môn" onchange="location.href=this.value" class="rounded-lg border-0 bg-white/95 text-sm text-gray-800 focus:ring-2 focus:ring-white">
@@ -15,18 +15,28 @@
     </x-slot>
 
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-        <div class="grid grid-cols-2 gap-4 md:grid-cols-4">
+        <div class="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6">
             @foreach ([
-                ['Tổng số câu hỏi', $totalQuestions, 'text-brand-700'],
-                ['Tài liệu chưa có thông tin', $unansweredCount, 'text-amber-600'],
-                ['Điểm đánh giá trung bình', $ratings['average'] ? number_format($ratings['average'], 1, ',').'/5' : '—', 'text-accent-600'],
-                ['Thời gian trả lời TB', $avgLatency ? number_format($avgLatency / 1000, 1, ',', '.') . ' s' : '—', 'text-sky-600'],
+                ['Câu hỏi', $totalQuestions, 'text-brand-700'],
+                ['Chưa có thông tin', $unansweredCount, 'text-amber-600'],
+                ['Điểm TB sao', $ratings['average'] ? number_format($ratings['average'], 1, ',').'/5' : '—', 'text-accent-600'],
+                ['Thời gian TB', $avgLatency ? number_format($avgLatency / 1000, 1, ',', '.') . ' s' : '—', 'text-sky-600'],
+                ['Token đã dùng', number_format($totalTokens, 0, ',', '.'), 'text-violet-600'],
+                ['Trắc nghiệm TB', $avgQuizPct !== null ? $avgQuizPct.'% ('.$quizCount.')' : '—', 'text-brand-700'],
             ] as [$label, $value, $color])
-                <div class="card p-5">
-                    <div class="text-sm text-gray-500">{{ $label }}</div>
-                    <div class="mt-1 text-3xl font-bold {{ $color }}">{{ $value }}</div>
+                <div class="card p-4">
+                    <div class="text-xs text-gray-500">{{ $label }}</div>
+                    <div class="mt-1 text-2xl font-bold {{ $color }} tabular-nums">{{ $value }}</div>
                 </div>
             @endforeach
+        </div>
+
+        {{-- Xuất báo cáo CSV --}}
+        <div class="flex flex-wrap items-center gap-2 text-sm">
+            <span class="text-gray-500 font-medium">Xuất báo cáo CSV:</span>
+            <a href="{{ route('analytics.export', [$course, 'type' => 'reviews']) }}" class="btn-light py-1.5 text-xs">Đánh giá sao</a>
+            <a href="{{ route('analytics.export', [$course, 'type' => 'unanswered']) }}" class="btn-light py-1.5 text-xs">Câu hỏi chưa trả lời được</a>
+            <a href="{{ route('analytics.export', [$course, 'type' => 'students']) }}" class="btn-light py-1.5 text-xs">Hoạt động & điểm SV</a>
         </div>
 
         <div id="danh-gia" class="card grid gap-6 p-5 lg:grid-cols-5">
@@ -45,12 +55,16 @@
                 </div>
                 <ul class="divide-y text-sm">
                     @forelse ($reviews as $f)
+                        @php $orig = $f->message?->parent?->content; @endphp
                         <li class="py-3 first:pt-0">
                             <div class="flex items-center justify-between gap-3">
                                 <x-stars :value="$f->rating" />
                                 <span class="text-xs text-gray-400">{{ \Illuminate\Support\Carbon::parse($f->created_at)->format('d/m/Y H:i') }}</span>
                             </div>
-                            <div class="mt-1 font-medium text-gray-800">{{ \Illuminate\Support\Str::limit($f->message->rewritten_query ?? 'Câu hỏi không còn lưu', 160) }}</div>
+                            <div class="mt-1 font-medium text-gray-800">{{ \Illuminate\Support\Str::limit($orig ?? $f->message->rewritten_query ?? 'Câu hỏi không còn lưu', 160) }}</div>
+                            @if ($orig && $f->message?->rewritten_query && trim($orig) !== trim($f->message->rewritten_query))
+                                <div class="text-xs text-gray-400">Viết lại: {{ \Illuminate\Support\Str::limit($f->message->rewritten_query, 140) }}</div>
+                            @endif
                             <div class="mt-0.5 text-gray-500">{{ \Illuminate\Support\Str::limit(strip_tags(\Illuminate\Support\Str::markdown($f->message->content, ['html_input' => 'strip'])), 180) }}</div>
                             @if ($f->comment)<div class="mt-1.5 rounded-lg bg-amber-50 px-3 py-2 text-gray-700">Góp ý: {{ $f->comment }}</div>@endif
                         </li>
@@ -80,7 +94,7 @@
 
         <div class="grid gap-6 md:grid-cols-2">
             <div class="card p-5">
-                <div class="mb-3 font-semibold text-gray-800">Câu hỏi được hỏi nhiều nhất</div>
+                <div class="mb-3 font-semibold text-gray-800">Câu hỏi được hỏi nhiều nhất (đã chuẩn hóa)</div>
                 <ol class="space-y-2 text-sm text-gray-700">
                     @forelse ($top as $i => $t)
                         <li class="flex gap-3">
@@ -92,16 +106,25 @@
                     @endforelse
                 </ol>
             </div>
-            <div class="card p-5">
+            <div id="chua-tra-loi" class="card p-5">
                 <div class="mb-3 font-semibold text-gray-800">Câu hỏi tài liệu chưa có thông tin</div>
                 <p class="mb-3 text-xs text-gray-500">Gợi ý nội dung giảng viên nên bổ sung vào tài liệu môn học.</p>
                 <ul class="space-y-2 text-sm text-gray-700">
                     @forelse ($unanswered as $u)
-                        <li class="rounded-lg bg-amber-50 px-3 py-2">{{ \Illuminate\Support\Str::limit($u->rewritten_query, 120) }} <span class="text-gray-400">· {{ \Illuminate\Support\Carbon::parse($u->created_at)->format('d/m H:i') }}</span></li>
+                        <li class="rounded-lg bg-amber-50 px-3 py-2">
+                            <div>{{ \Illuminate\Support\Str::limit($u->parent?->content ?? $u->rewritten_query, 140) }}</div>
+                            <div class="text-xs text-gray-400">
+                                @if ($u->parent?->content && $u->rewritten_query && trim($u->parent->content) !== trim($u->rewritten_query))
+                                    Viết lại: {{ \Illuminate\Support\Str::limit($u->rewritten_query, 100) }} ·
+                                @endif
+                                {{ \Illuminate\Support\Carbon::parse($u->created_at)->format('d/m/Y H:i') }}
+                            </div>
+                        </li>
                     @empty
                         <li class="text-gray-400">Không có.</li>
                     @endforelse
                 </ul>
+                <div class="mt-3">{{ $unanswered->links() }}</div>
             </div>
         </div>
     </div>

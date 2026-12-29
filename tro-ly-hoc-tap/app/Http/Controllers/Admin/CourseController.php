@@ -39,12 +39,21 @@ class CourseController extends Controller
 
     public function index(Request $request)
     {
-        $courses = Course::withCount(['documents', 'conversations'])->with('users')->orderBy('code')->get();
+        $search = trim((string) $request->query('q', ''));
+        $courses = Course::withCount(['documents', 'conversations'])
+            ->with('users')
+            ->when($search !== '', fn ($q) => $q->where(function ($sub) use ($search) {
+                $sub->where('code', 'like', "%{$search}%")->orWhere('name', 'like', "%{$search}%");
+            }))
+            ->orderBy('code')
+            ->paginate(12)
+            ->withQueryString();
 
         return view('admin.courses', [
             'courses' => $courses,
+            'search' => $search,
             'lecturers' => User::where('role', 'lecturer')->orderBy('name')->get(['id', 'name', 'email']),
-            'students' => User::where('role', 'student')->orderBy('name')->get(['id', 'name', 'email']),
+            'students' => User::where('role', 'student')->orderBy('student_code')->orderBy('name')->get(['id', 'student_code', 'name', 'email']),
         ]);
     }
 
@@ -62,23 +71,33 @@ class CourseController extends Controller
         return back()->with('status', 'Đã cập nhật môn học.');
     }
 
-    /** Xóa môn: dọn luôn vector và file gốc của từng tài liệu, không để lại dữ liệu mồ côi. */
-    public function destroy(Course $course, AiServiceClient $ai, DocumentStorage $files)
+    /** Xóa môn: kiểm tra/dọn vector trước khi xóa file & bản ghi để tránh xóa nửa chừng. */
+    public function destroy(Request $request, Course $course, AiServiceClient $ai, DocumentStorage $files)
     {
-        foreach ($course->documents as $document) {
+        $docs = $course->documents()->get();
+        $failedVectors = 0;
+
+        foreach ($docs as $document) {
             try {
                 $ai->deleteDocument($document->id);
             } catch (Throwable $e) {
                 report($e);
-
-                return back()->withErrors(['course' => 'Chưa xóa được môn vì AI Service chưa chạy nên không dọn được vector.']);
+                if (! $request->boolean('force')) {
+                    return back()->withErrors(['course' => 'Chưa xóa được môn vì AI Service chưa chạy nên không dọn được vector.']);
+                }
+                $failedVectors++;
             }
+        }
+        foreach ($docs as $document) {
             $files->delete($document);
-            $document->delete();
         }
         $course->delete();
 
-        return back()->with('status', 'Đã xóa môn học.');
+        $msg = $failedVectors > 0
+            ? "Đã xóa môn học (lưu ý: {$failedVectors} tài liệu chưa dọn được vector do AI Service chưa chạy)."
+            : 'Đã xóa môn học.';
+
+        return back()->with('status', $msg);
     }
 
     /**

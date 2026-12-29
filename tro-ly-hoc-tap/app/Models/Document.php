@@ -9,8 +9,13 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Document extends Model
 {
     protected $fillable = [
-        'course_id', 'uploaded_by', 'original_name', 'file_path', 'file_type',
-        'file_hash', 'status', 'error_message', 'num_chunks',
+        'course_id', 'uploaded_by', 'original_name', 'chapter', 'file_path', 'file_type',
+        'file_size', 'file_hash', 'status', 'is_active', 'error_message', 'summary', 'num_chunks',
+    ];
+
+    protected $casts = [
+        'is_active' => 'boolean',
+        'file_size' => 'integer',
     ];
 
     public function course(): BelongsTo

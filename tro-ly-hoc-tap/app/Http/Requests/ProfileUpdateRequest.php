@@ -18,6 +18,13 @@ class ProfileUpdateRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:255'],
+            'student_code' => [
+                'nullable',
+                'string',
+                'max:30',
+                'regex:/^[A-Za-z0-9_-]+$/',
+                Rule::unique(User::class, 'student_code')->ignore($this->user()->id),
+            ],
             'email' => [
                 'required',
                 'string',
@@ -27,5 +34,13 @@ class ProfileUpdateRequest extends FormRequest
                 Rule::unique(User::class)->ignore($this->user()->id),
             ],
         ];
+    }
+
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('student_code')) {
+            $code = trim((string) $this->input('student_code'));
+            $this->merge(['student_code' => $code !== '' ? strtoupper($code) : null]);
+        }
     }
 }

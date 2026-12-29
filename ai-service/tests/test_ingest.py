@@ -58,3 +58,21 @@ def test_scanned_pdf_is_rejected_with_a_reason(tmp_path):
     d.save(tmp_path / "scan.pdf")
     with pytest.raises(ValueError, match="OCR"):
         ingest.build_chunks(str(tmp_path / "scan.pdf"), "scan.pdf")
+
+
+def test_pptx_reads_speaker_notes(tmp_path):
+    p = Presentation()
+    s = p.slides.add_slide(p.slide_layouts[5])
+    s.shapes.title.text = "Giới thiệu"
+    s.notes_slide.notes_text_frame.text = "Đây là ghi chú quan trọng của giảng viên cho sinh viên."
+    p.save(tmp_path / "notes.pptx")
+    [chunk] = ingest.build_chunks(str(tmp_path / "notes.pptx"), "notes.pptx")
+    assert "ghi chú quan trọng" in chunk["content"]
+
+
+def test_long_markdown_table_keeps_header_when_split():
+    header = "| Thuật toán | Trung bình | Xấu nhất |\n| --- | --- | --- |"
+    rows = "\n".join(f"| Thuật_toán_{i} | O(n log n) | O(n^2) |" for i in range(30))
+    parts = ingest.split(header + "\n" + rows, size=60, overlap=10)
+    assert len(parts) > 1
+    assert all(p.startswith("| Thuật toán |") for p in parts)

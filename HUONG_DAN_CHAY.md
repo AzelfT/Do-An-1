@@ -70,21 +70,30 @@ Lệnh `migrate` giữ dữ liệu cũ: đánh giá "hữu ích" thành 5 sao, "
 3. Chạy `start-queue-worker.bat` (tự bật Redis nếu chưa chạy, rồi xử lý job nạp tài liệu).
 4. Mở http://tro-ly-hoc-tap.test
 
-## Tài khoản mẫu (mật khẩu: `password`)
+## Tài khoản mẫu (mật khẩu chung: `password`)
 
-| Email | Vai trò |
-|---|---|
-| admin@tlht.test | Quản trị viên |
-| giangvien@tlht.test | Giảng viên môn CTDL |
-| sinhvien@tlht.test | Sinh viên môn CTDL |
+| Email | MSSV | Vai trò |
+|---|---|---|
+| admin@tlht.test | — | Quản trị viên |
+| giangvien@tlht.test | — | Giảng viên môn CTDL |
+| gv.csdl@tlht.test | — | Giảng viên môn CSDL (TS. Nguyễn Minh Tuấn) |
+| gv.mmt@tlht.test | — | Giảng viên môn MMT (ThS. Trần Thị Lan Anh) |
+| gv.oop@tlht.test | — | Giảng viên môn CTDL (ThS. Lê Hoàng Nam) |
+| sinhvien@tlht.test | 22004001 | Sinh viên mẫu |
+| sv22004002@tlht.test – sv22004009@tlht.test | 22004002–22004009 | 8 sinh viên mẫu phân bổ vào CTDL, CSDL, MMT |
+
+Bổ sung vào CSDL đã có: `php artisan db:seed --class=DemoAccountsSeeder`.
 
 ## Luồng thử nghiệm
 
-1. Đăng nhập giảng viên > **Tài liệu** > tải file PDF/DOCX/PPTX của môn CTDL > chờ trạng thái **Sẵn sàng**.
-2. Đăng nhập sinh viên > **Hỏi đáp** > chọn môn CTDL > **Hội thoại mới** > đặt câu hỏi.
-3. Dưới câu trả lời, khung **Trích từ tài liệu** hiện nguyên văn phần đã dùng. Bấm `[1]`, `[2]` hoặc **Xem cả đoạn** để xem đoạn nguồn ở khung bên phải, phần trích được tô vàng.
-4. Chấm 1–5 sao, ghi góp ý; bấm **Gợi ý câu hỏi ôn tập** để nhận 3 câu hỏi tiếp theo (tính một lượt hỏi).
-5. Giảng viên và quản trị viên mở **Thống kê** để xem số lượt ở từng mức sao của từng môn; vào một môn rồi bấm mức sao để đọc các câu bị chấm ở mức đó; quản trị viên chỉnh tham số ở **Cấu hình** (gồm giới hạn câu hỏi mỗi ngày, mặc định 50 câu/người, 0 = không giới hạn).
+1. Đăng nhập giảng viên > **Tài liệu** > tải file PDF/DOCX/PPTX của môn CTDL > chờ trạng thái **Sẵn sàng** (có thể gắn nhãn chương, tải về, tạm ẩn/hiện).
+2. Giảng viên > **Sinh viên** > thêm sinh viên có sẵn theo MSSV/email, tạo nhanh tài khoản SV hoặc import CSV (`mssv,ho_ten,email`).
+3. Giảng viên > **Thông báo** > đăng/ghim thông báo nhắc ôn tập cho lớp.
+4. Đăng nhập sinh viên > **Hỏi đáp** > chọn môn CTDL > **Hội thoại mới** > đặt câu hỏi (có nút Lưu sổ tay, Sao chép, Thử lại khi lỗi, tìm hội thoại, xuất Markdown).
+5. Sinh viên > **Học liệu** > tải file gốc hoặc bấm **Tóm tắt bằng AI**; **Trắc nghiệm** > tạo bộ 3–15 câu trắc nghiệm từ tài liệu, làm bài trực tiếp, xem giải thích kèm nguồn và xuất Markdown; **Sổ tay** > xem và ghi chú lại các câu trả lời đã lưu.
+6. Dưới câu trả lời, khung **Trích từ tài liệu** hiện nguyên văn phần đã dùng. Bấm `[1]`, `[2]` hoặc **Xem cả đoạn** để xem đoạn nguồn ở khung bên phải, phần trích được tô vàng.
+7. Chấm 1–5 sao, ghi góp ý; bấm **Gợi ý ôn tập** để nhận 3 câu hỏi tiếp theo (chỉ trừ lượt khi tạo thành công).
+8. Giảng viên và quản trị viên mở **Thống kê** để xem số lượt ở từng mức sao, tổng token Gemini, điểm trắc nghiệm TB và xuất báo cáo CSV (đánh giá, câu chưa trả lời được, hoạt động & điểm SV).
 
 ## Quên mật khẩu / email
 

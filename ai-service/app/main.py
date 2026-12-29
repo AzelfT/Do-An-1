@@ -4,16 +4,21 @@ Chạy:  uvicorn app.main:app --host 127.0.0.1 --port 8001
 """
 import hmac
 import json
+import logging
 import tempfile
 import time
 from pathlib import Path
+from typing import Literal
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import config, ingest, quotes, rag, vectorstore
+from . import config, db, ingest, quotes, rag, vectorstore
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Trợ lý học tập ảo - AI Service")
 
@@ -45,20 +50,44 @@ class SuggestRequest(BaseModel):
     chunk_ids: list[int] = Field(min_length=1, max_length=10)
 
 
+class QuizRequest(BaseModel):
+    course_id: int
+    course_name: str = ""
+    document_ids: list[int] | None = None
+    num_questions: int = Field(default=5, ge=3, le=15)
+    difficulty: Literal["easy", "medium", "hard"] = "medium"
+    topic: str = Field(default="", max_length=200)
+
+
+class SummarizeRequest(BaseModel):
+    course_name: str = ""
+    document_id: int
+    document_name: str = Field(default="tài liệu", max_length=255)
+
+
 @app.get("/health", dependencies=[Depends(require_key)])
 def health():
     try:
         vectors, error = vectorstore.store().count(), None
     except Exception as e:  # noqa: BLE001 - chưa có bảng / chưa nối được CSDL thì vẫn báo rõ thay vì lỗi 500
         vectors, error = None, type(e).__name__
+    try:
+        stats = db.index_stats()
+    except Exception:  # noqa: BLE001
+        stats = {"db_chunks": None, "db_ready_docs": None}
+    in_sync = (vectors == stats["db_chunks"]) if (vectors is not None and stats["db_chunks"] is not None) else None
     return {
         "status": "ok",
         "llm_model": config.GEMINI_MODEL,
         "llm_key": bool(config.GEMINI_API_KEY),
         "embed_model": config.EMBED_MODEL,
         "rerank": config.RERANK_ENABLED,
+        "vector_min_score": config.VECTOR_MIN_SCORE,
         "vector_store": config.VECTOR_STORE,
         "vectors": vectors,
+        "db_chunks": stats["db_chunks"],
+        "db_ready_docs": stats["db_ready_docs"],
+        "in_sync": in_sync,
         "vector_error": error,
     }
 
@@ -67,10 +96,15 @@ def health():
 def ingest_document(document_id: int = Form(), course_id: int = Form(), file: UploadFile = File()):
     """Nhận file từ Laravel (multipart) nên hai ứng dụng không cần chung ổ đĩa."""
     name = file.filename or "tai-lieu"
+    max_bytes = config.MAX_UPLOAD_MB * 1024 * 1024
+    written = 0
     tmp = tempfile.NamedTemporaryFile(suffix=Path(name).suffix.lower(), delete=False)
     try:
         with tmp:
             while block := file.file.read(1024 * 1024):
+                written += len(block)
+                if written > max_bytes:
+                    raise HTTPException(status_code=413, detail=f"File vượt quá giới hạn {config.MAX_UPLOAD_MB} MB.")
                 tmp.write(block)
         chunks = ingest.build_chunks(tmp.name, name)
         count = rag.index_document(document_id, course_id, chunks)
@@ -128,6 +162,7 @@ def chat(req: ChatRequest):
                 "tokens_used": tokens,
             })
         except Exception as e:  # báo lỗi cho Laravel thay vì cắt luồng
+            logger.exception("Lỗi khi xử lý /chat")
             yield _sse("error", {"message": f"AI Service lỗi: {e}"})
 
     return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
@@ -138,4 +173,37 @@ def suggest(req: SuggestRequest):
     try:
         return {"questions": rag.suggest_questions(req.course_name, req.chunk_ids, req.question)}
     except Exception as e:
+        logger.exception("Lỗi khi xử lý /suggest")
         raise HTTPException(status_code=502, detail=f"Không tạo được câu hỏi ôn tập: {e}")
+
+
+@app.post("/quiz", dependencies=[Depends(require_key)])
+def quiz(req: QuizRequest):
+    try:
+        questions = rag.generate_quiz(
+            course=req.course_name,
+            course_id=req.course_id,
+            num_questions=req.num_questions,
+            difficulty=req.difficulty,
+            document_ids=req.document_ids,
+            topic=req.topic,
+        )
+        if not questions:
+            raise HTTPException(status_code=422, detail="Chưa đủ nội dung tài liệu để tạo câu hỏi trắc nghiệm.")
+        return {"questions": questions}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception("Lỗi khi xử lý /quiz")
+        raise HTTPException(status_code=502, detail=f"Không tạo được câu hỏi trắc nghiệm: {e}")
+
+
+@app.post("/summarize", dependencies=[Depends(require_key)])
+def summarize(req: SummarizeRequest):
+    try:
+        return {"summary": rag.summarize_document(req.course_name, req.document_id, req.document_name)}
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except Exception as e:
+        logger.exception("Lỗi khi xử lý /summarize")
+        raise HTTPException(status_code=502, detail=f"Không tóm tắt được tài liệu: {e}")

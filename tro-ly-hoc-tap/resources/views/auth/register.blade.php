@@ -12,6 +12,12 @@
         </div>
 
         <div>
+            <x-input-label for="student_code" value="Mã số sinh viên (không bắt buộc)" />
+            <x-text-input id="student_code" class="block mt-1 w-full uppercase" type="text" name="student_code" :value="old('student_code')" maxlength="30" pattern="[A-Za-z0-9_\-]+" placeholder="VD: 22004010" />
+            <x-input-error :messages="$errors->get('student_code')" class="mt-2" />
+        </div>
+
+        <div>
             <x-input-label for="email" value="Email (tên đăng nhập)" />
             <x-text-input id="email" class="block mt-1 w-full" type="email" name="email" :value="old('email')" required maxlength="255" autocomplete="username" placeholder="tencuaban@gmail.com" />
             <x-input-error :messages="$errors->get('email')" class="mt-2" />

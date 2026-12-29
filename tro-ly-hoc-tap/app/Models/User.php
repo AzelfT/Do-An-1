@@ -23,6 +23,7 @@ class User extends Authenticatable implements MustVerifyEmail
      */
     protected $fillable = [
         'name',
+        'student_code',
         'email',
         'password',
         'role',
@@ -61,6 +62,16 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->hasMany(Conversation::class);
     }
 
+    public function bookmarks(): HasMany
+    {
+        return $this->hasMany(Bookmark::class);
+    }
+
+    public function quizAttempts(): HasMany
+    {
+        return $this->hasMany(QuizAttempt::class);
+    }
+
     public function isAdmin(): bool
     {
         return $this->role === 'admin';
@@ -69,6 +80,11 @@ class User extends Authenticatable implements MustVerifyEmail
     public function isLecturer(): bool
     {
         return $this->role === 'lecturer';
+    }
+
+    public function isStudent(): bool
+    {
+        return $this->role === 'student';
     }
 
     /** Admin thấy mọi môn; người khác chỉ thấy môn được gán. */

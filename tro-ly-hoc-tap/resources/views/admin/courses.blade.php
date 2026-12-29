@@ -26,14 +26,22 @@
             <button class="btn-primary md:col-span-2">+ Thêm môn</button>
         </form>
 
+        <form method="GET" action="{{ route('admin.courses.index') }}" class="flex items-center gap-3">
+            <input name="q" value="{{ $search }}" placeholder="Tìm mã môn hoặc tên môn..." class="input w-full max-w-sm">
+            <button class="btn-light">Tìm</button>
+            @if ($search !== '')
+                <a href="{{ route('admin.courses.index') }}" class="text-sm text-gray-500 hover:underline">Xóa lọc</a>
+            @endif
+        </form>
+
         @forelse ($courses as $course)
             @php
                 $memberIds = $course->users->pluck('id')->all();
-                $freeLecturers = $lecturers->whereNotIn('id', $memberIds);
-                $freeStudents = $students->whereNotIn('id', $memberIds);
+                $freeLecturers = $lecturers->whereNotIn('id', $memberIds)->map(fn ($u) => ['id' => $u->id, 'label' => "{$u->name} – {$u->email}"])->values();
+                $freeStudents = $students->whereNotIn('id', $memberIds)->map(fn ($u) => ['id' => $u->id, 'label' => ($u->student_code ? "[{$u->student_code}] " : '')."{$u->name} – {$u->email}"])->values();
                 $lecturerCount = $course->users->where('pivot.role_in_course', 'lecturer')->count();
             @endphp
-            <div class="card p-5" x-data="{ edit: false, role: '' }">
+            <div class="card p-5" x-data="{ edit: false, role: '', lecturers: @js($freeLecturers), students: @js($freeStudents), get list() { return this.role === 'lecturer' ? this.lecturers : (this.role === 'student' ? this.students : []); } }">
                 <div class="flex flex-wrap items-start justify-between gap-3">
                     <div class="flex items-start gap-3">
                         <span class="flex h-11 w-11 items-center justify-center rounded-lg bg-brand-600 text-xs font-bold text-white">{{ \Illuminate\Support\Str::limit($course->code, 5, '') }}</span>
@@ -42,11 +50,13 @@
                             <div class="text-xs text-gray-500">{{ $course->documents_count }} tài liệu · {{ $lecturerCount }} giảng viên · {{ $course->users->count() - $lecturerCount }} sinh viên · {{ $course->conversations_count }} hội thoại</div>
                         </div>
                     </div>
-                    <div class="flex gap-4 text-sm">
+                    <div class="flex flex-wrap gap-4 text-sm">
+                        <a href="{{ route('courses.members.index', $course) }}" class="font-medium text-brand-600 hover:underline">Quản lý SV</a>
                         <a href="{{ route('documents.index', $course) }}" class="font-medium text-brand-600 hover:underline">Tài liệu</a>
                         <a href="{{ route('analytics.show', $course) }}" class="font-medium text-brand-600 hover:underline">Thống kê</a>
-                        <button @click="edit = !edit" class="font-medium text-gray-600 hover:underline">Sửa</button>
-                        <form method="POST" action="{{ route('admin.courses.destroy', $course) }}" onsubmit="return confirm('Xóa môn học cùng toàn bộ tài liệu và hội thoại?')">
+                        <button type="button" @click="edit = !edit" class="font-medium text-gray-600 hover:underline">Sửa</button>
+                        <form method="POST" action="{{ route('admin.courses.destroy', $course) }}" data-code="{{ $course->code }}"
+                              onsubmit="return confirm('Xóa môn ' + this.dataset.code + ' cùng toàn bộ tài liệu và hội thoại?')">
                             @csrf @method('DELETE')
                             <button class="font-medium text-red-600 hover:underline">Xóa</button>
                         </form>
@@ -63,43 +73,40 @@
 
                 <div class="mt-4 flex flex-wrap gap-2">
                     @forelse ($course->users->sortBy('pivot.role_in_course') as $member)
-                        @php
-                            $isLecturer = $member->pivot->role_in_course === 'lecturer';
-                        @endphp
-                        <span class="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium {{ $isLecturer ? 'bg-amber-100 text-amber-800' : 'bg-brand-50 text-brand-700' }}">
-                            {{ $member->name }} · {{ $isLecturer ? 'GV' : 'SV' }}
-                            <form method="POST" action="{{ route('admin.courses.members.remove', [$course, $member]) }}" onsubmit="return confirm('Gỡ {{ $member->name }} khỏi môn?')">
+                        @php $isLecturer = $member->pivot->role_in_course === 'lecturer'; @endphp
+                        <div class="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium {{ $isLecturer ? 'bg-amber-100 text-amber-800' : 'bg-brand-50 text-brand-700' }}">
+                            <span>{{ $member->student_code ? "[{$member->student_code}] " : '' }}{{ $member->name }} · {{ $isLecturer ? 'GV' : 'SV' }}</span>
+                            <form method="POST" action="{{ route('admin.courses.members.remove', [$course, $member]) }}" data-name="{{ $member->name }}"
+                                  onsubmit="return confirm('Gỡ ' + this.dataset.name + ' khỏi môn?')">
                                 @csrf @method('DELETE')
                                 <button class="ms-1 text-gray-400 hover:text-red-600" title="Gỡ khỏi môn">×</button>
                             </form>
-                        </span>
+                        </div>
                     @empty
                         <span class="text-sm text-gray-400">Chưa có giảng viên hoặc sinh viên nào.</span>
                     @endforelse
                 </div>
 
-                {{-- Gán người dùng: phải chọn vai trò trước, danh sách chỉ hiện người đúng vai trò và chưa có trong môn --}}
+                {{-- Gán người dùng: dùng x-for thay vì x-show trên <option> để tương thích mọi trình duyệt (Safari, Chrome, Edge) --}}
                 <form method="POST" action="{{ route('admin.courses.members.add', $course) }}" class="mt-4 flex flex-wrap items-center gap-2 border-t pt-4">
                     @csrf
                     <select name="role_in_course" x-model="role" required class="input">
-                        <option value="" disabled selected>-- Vai trò trong môn --</option>
+                        <option value="" disabled>-- Vai trò trong môn --</option>
                         <option value="lecturer">Giảng viên</option>
                         <option value="student">Sinh viên</option>
                     </select>
-                    <select name="user_id" required class="input min-w-[16rem]" :disabled="role === ''" x-effect="role; $el.value = ''">
-                        <option value="" disabled selected x-text="role === '' ? '-- Chọn vai trò trước --' : '-- Chọn người dùng --'"></option>
-                        @foreach ($freeLecturers as $u)
-                            <option value="{{ $u->id }}" x-show="role === 'lecturer'">{{ $u->name }} – {{ $u->email }}</option>
-                        @endforeach
-                        @foreach ($freeStudents as $u)
-                            <option value="{{ $u->id }}" x-show="role === 'student'">{{ $u->name }} – {{ $u->email }}</option>
-                        @endforeach
+                    <select name="user_id" required class="input min-w-[18rem]" :disabled="role === ''">
+                        <option value="" disabled selected x-text="role === '' ? '-- Chọn vai trò trước --' : (list.length ? '-- Chọn người dùng --' : '-- Đã hết người khả dụng --')"></option>
+                        <template x-for="u in list" :key="u.id">
+                            <option :value="u.id" x-text="u.label"></option>
+                        </template>
                     </select>
-                    <button class="btn-light" :disabled="role === ''">Gán vào môn</button>
+                    <button class="btn-light" :disabled="role === '' || list.length === 0">Gán vào môn</button>
                 </form>
             </div>
         @empty
             <div class="card p-8 text-center text-gray-500">Chưa có môn học nào.</div>
         @endforelse
+        {{ $courses->links() }}
     </div>
 </x-app-layout>

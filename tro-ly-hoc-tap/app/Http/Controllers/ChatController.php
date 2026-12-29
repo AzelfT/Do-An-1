@@ -19,19 +19,42 @@ use Throwable;
 
 class ChatController extends Controller
 {
-    /** Màn hình chat: danh sách môn, hội thoại và tin nhắn của hội thoại đang mở. */
+    /** Màn hình chat: danh sách môn, hội thoại (có tìm kiếm) và tin nhắn của hội thoại đang mở. */
     public function index(Request $request, ?Conversation $conversation = null)
     {
         $user = $request->user();
         if ($conversation) {
             abort_unless($conversation->user_id === $user->id, 403);
-            $conversation->load('messages.sources', 'messages.feedback', 'course');
+            $conversation->load('messages.sources', 'messages.feedback', 'messages.bookmarks', 'course');
         }
 
+        // Tránh N+1: đếm sẵn tài liệu sẵn sàng & đang hiển thị cho từng môn
+        $courses = $user->isAdmin()
+            ? Course::withCount(['documents as ready_docs_count' => fn ($q) => $q->where('status', 'ready')->where('is_active', true)])
+                ->orderBy('code')->get()
+            : $user->courses()
+                ->withCount(['documents as ready_docs_count' => fn ($q) => $q->where('status', 'ready')->where('is_active', true)])
+                ->orderBy('code')->get();
+
+        $search = trim((string) $request->query('q', ''));
+        $conversations = $user->conversations()
+            ->with('course')
+            ->when($search !== '', fn ($q) => $q->where('title', 'like', "%{$search}%"))
+            ->latest('updated_at')
+            ->get();
+
+        $bookmarkedIds = $conversation
+            ? $user->bookmarks()->whereIn('message_id', $conversation->messages->pluck('id'))->pluck('message_id')->all()
+            : [];
+
         return view('chat.index', [
-            'courses' => $user->visibleCourses(),
-            'conversations' => $user->conversations()->with('course')->latest('updated_at')->get(),
+            'courses' => $courses,
+            'conversations' => $conversations,
             'current' => $conversation,
+            'search' => $search,
+            'bookmarkedIds' => $bookmarkedIds,
+            'remainingToday' => DailyUsage::remaining($user),
+            'dailyLimit' => (int) Setting::get('rag.daily_limit'),
         ]);
     }
 
@@ -65,35 +88,93 @@ class ChatController extends Controller
         return redirect()->route('chat.index');
     }
 
-    /** Giới hạn số lượt hỏi mỗi ngày để kiểm soát chi phí LLM (UC02 luồng 2a, NFR09). Trả về lỗi 429 khi đã hết lượt. */
-    private function overDailyLimit(User $user): ?JsonResponse
+    /** Xuất toàn bộ hội thoại ra file Markdown để sinh viên lưu trữ / ôn thi. */
+    public function export(Request $request, Conversation $conversation)
     {
-        $limit = (int) Setting::get('rag.daily_limit');
+        abort_unless($conversation->user_id === $request->user()->id, 403);
+        $conversation->load('course', 'messages.sources');
 
-        return $limit > 0 && DailyUsage::today($user) >= $limit
-            ? response()->json(['message' => "Bạn đã hỏi đủ {$limit} câu trong hôm nay. Vui lòng quay lại vào ngày mai."], 429)
-            : null;
+        $lines = [
+            "# {$conversation->title}",
+            '',
+            "- **Môn học:** {$conversation->course->code} – {$conversation->course->name}",
+            '- **Ngày xuất:** '.now()->format('d/m/Y H:i'),
+            '',
+            '---',
+            '',
+        ];
+        foreach ($conversation->messages as $m) {
+            if ($m->role === 'user') {
+                $lines[] = '### Sinh viên';
+                $lines[] = $m->content;
+            } else {
+                $lines[] = '### Trợ lý học tập ảo';
+                $lines[] = $m->content;
+                $quoted = $m->sources->filter(fn ($s) => $s->quote || $s->file_name);
+                if ($quoted->isNotEmpty()) {
+                    $lines[] = '';
+                    $lines[] = '**Nguồn tham khảo:**';
+                    foreach ($quoted as $s) {
+                        $loc = trim(($s->file_name ?: 'Tài liệu').($s->page ? ", tr. {$s->page}" : '').($s->section ? " · {$s->section}" : ''));
+                        $lines[] = "- [{$s->rank}] {$loc}".($s->quote ? ": “{$s->quote}”" : '');
+                    }
+                }
+            }
+            $lines[] = '';
+            $lines[] = '---';
+            $lines[] = '';
+        }
+
+        $filename = Str::slug($conversation->course->code.'-'.$conversation->title, '-').'.md';
+
+        return response(implode("\n", $lines), 200, [
+            'Content-Type' => 'text/markdown; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
+        ]);
+    }
+
+    /** Giới hạn số lượt hỏi mỗi ngày để kiểm soát chi phí LLM (UC02 luồng 2a, NFR09). */
+    private function dailyLimitError(int $limit): JsonResponse
+    {
+        return response()->json(['message' => "Bạn đã hỏi đủ {$limit} câu trong hôm nay. Vui lòng quay lại vào ngày mai."], 429);
     }
 
     /**
-     * Gửi câu hỏi: lưu tin nhắn, gọi AI Service và chuyển tiếp luồng SSE tới trình duyệt.
-     * Khi luồng kết thúc thì lưu câu trả lời và các nguồn trích dẫn.
+     * Gửi câu hỏi: giữ lượt nguyên tử, gọi AI Service và chuyển tiếp luồng SSE tới trình duyệt.
+     * Nếu AI lỗi hoặc không trả kết quả thì hoàn lại lượt hỏi ngay lập tức.
      */
     public function send(Request $request, Conversation $conversation, AiServiceClient $ai)
     {
         abort_unless($conversation->user_id === $request->user()->id, 403);
-        $data = $request->validate(['content' => 'required|string|max:2000']);
+        $data = $request->validate([
+            'content' => 'required|string|max:2000',
+            'retry' => 'nullable|boolean',
+        ]);
 
-        if ($error = $this->overDailyLimit($request->user())) {
-            return $error;
+        $user = $request->user();
+        $dailyLimit = (int) Setting::get('rag.daily_limit');
+        if (! DailyUsage::tryConsume($user, $dailyLimit)) {
+            return $this->dailyLimitError($dailyLimit);
         }
-        DailyUsage::record($request->user());
 
         $limit = (int) Setting::get('rag.history_messages');
         $history = $conversation->messages()->latest('id')->take($limit)->get()->reverse()
             ->map(fn (Message $m) => ['role' => $m->role, 'content' => $m->content])->values()->all();
 
-        $conversation->messages()->create(['role' => 'user', 'content' => $data['content']]);
+        $userMessage = null;
+        if (! empty($data['retry'])) {
+            $lastUser = $conversation->messages()->where('role', 'user')->latest('id')->first();
+            if ($lastUser && trim($lastUser->content) === trim($data['content'])) {
+                $userMessage = $lastUser;
+                // Xóa câu trả lời lỗi cũ nếu ngay trước đó chưa có, hoặc giữ lịch sử không chứa câu đang hỏi lại
+                $history = $conversation->messages()->where('id', '<', $lastUser->id)->latest('id')->take($limit)->get()->reverse()
+                    ->map(fn (Message $m) => ['role' => $m->role, 'content' => $m->content])->values()->all();
+            }
+        }
+        if (! $userMessage) {
+            $userMessage = $conversation->messages()->create(['role' => 'user', 'content' => $data['content']]);
+        }
+
         if ($conversation->title === 'Hội thoại mới') {
             $conversation->update(['title' => Str::limit($data['content'], 60)]);
         } else {
@@ -107,7 +188,7 @@ class ChatController extends Controller
             'history' => $history,
         ] + Setting::ragOptions();
 
-        return response()->stream(function () use ($ai, $payload, $conversation) {
+        return response()->stream(function () use ($ai, $payload, $conversation, $user, $userMessage) {
             @set_time_limit(300);
             $send = function (string $event, array $data) {
                 echo "event: {$event}\ndata: ".json_encode($data, JSON_UNESCAPED_UNICODE)."\n\n";
@@ -122,11 +203,16 @@ class ChatController extends Controller
             $quotes = [];
             $done = [];
             $failed = false;
+            $aborted = false;
             try {
                 $body = $ai->chatStream($payload);
                 $buffer = '';
                 $event = 'message';
                 while (! $body->eof()) {
+                    if (connection_aborted()) {
+                        $aborted = true;
+                        break;
+                    }
                     $buffer .= $body->read(1024);
                     while (($pos = strpos($buffer, "\n")) !== false) {
                         $line = rtrim(substr($buffer, 0, $pos), "\r");
@@ -151,15 +237,25 @@ class ChatController extends Controller
                 }
             } catch (Throwable $e) {
                 report($e);
-                $send('error', ['message' => 'Không kết nối được AI Service. Kiểm tra uvicorn đang chạy ở cổng 8001.']);
+                DailyUsage::refund($user);
+                $send('error', ['message' => 'Không kết nối được AI Service. Đã hoàn lại lượt hỏi, bạn vui lòng thử lại sau.']);
+
+                return;
+            }
+
+            if ($aborted && $answer === '') {
+                DailyUsage::refund($user);
 
                 return;
             }
             if ($failed || $answer === '') {
-                return; // AI Service đã gửi sự kiện error, không lưu câu trả lời rỗng
+                DailyUsage::refund($user); // AI lỗi -> không trừ lượt của sinh viên
+
+                return;
             }
 
             $message = $conversation->messages()->create([
+                'parent_id' => $userMessage->id,
                 'role' => 'assistant',
                 'content' => $answer,
                 'rewritten_query' => $done['rewritten_query'] ?? null,
@@ -182,7 +278,12 @@ class ChatController extends Controller
                     'quote' => $quoteByRank[$s['rank']] ?? null,
                 ]);
             }
-            $send('done', ['message_id' => $message->id, 'answered' => $message->answered, 'title' => $conversation->title]);
+            $send('done', [
+                'message_id' => $message->id,
+                'answered' => $message->answered,
+                'title' => $conversation->title,
+                'remaining' => DailyUsage::remaining($user),
+            ]);
         }, 200, [
             'Content-Type' => 'text/event-stream; charset=UTF-8',
             'Cache-Control' => 'no-cache',
@@ -203,7 +304,7 @@ class ChatController extends Controller
         return response()->json(['ok' => true]);
     }
 
-    /** Câu hỏi ôn tập sinh từ các đoạn đã dùng cho câu trả lời (FR13); mỗi lần bấm tính một lượt hỏi. */
+    /** Câu hỏi ôn tập sinh từ các đoạn đã dùng cho câu trả lời (FR13); chỉ trừ lượt khi tạo thành công. */
     public function suggestions(Request $request, Message $message, AiServiceClient $ai)
     {
         abort_unless($message->conversation->user_id === $request->user()->id && $message->role === 'assistant', 403);
@@ -212,20 +313,23 @@ class ChatController extends Controller
         if (! $message->answered || $chunkIds->isEmpty()) {
             return response()->json(['message' => 'Câu trả lời này không có đoạn tài liệu để tạo câu hỏi ôn tập.'], 422);
         }
-        if ($error = $this->overDailyLimit($request->user())) {
-            return $error;
+
+        $user = $request->user();
+        $dailyLimit = (int) Setting::get('rag.daily_limit');
+        if (! DailyUsage::tryConsume($user, $dailyLimit)) {
+            return $this->dailyLimitError($dailyLimit);
         }
-        DailyUsage::record($request->user());
 
         try {
             $questions = $ai->suggest($message->conversation->course->name, (string) $message->rewritten_query, $chunkIds->take(5)->values()->all());
         } catch (Throwable $e) {
+            DailyUsage::refund($user);
             report($e);
 
-            return response()->json(['message' => 'Chưa tạo được câu hỏi ôn tập, bạn thử lại sau.'], 502);
+            return response()->json(['message' => 'Chưa tạo được câu hỏi ôn tập, đã hoàn lại lượt hỏi. Bạn thử lại sau.'], 502);
         }
 
-        return response()->json(['questions' => $questions]);
+        return response()->json(['questions' => $questions, 'remaining' => DailyUsage::remaining($user)]);
     }
 
     /** Nội dung đoạn nguồn khi bấm vào trích dẫn [n]. */

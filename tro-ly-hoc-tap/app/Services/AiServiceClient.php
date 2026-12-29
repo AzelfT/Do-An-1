@@ -71,6 +71,36 @@ class AiServiceClient
         return json_decode((string) $res->getBody(), true)['questions'] ?? [];
     }
 
+    /** Sinh bộ câu hỏi trắc nghiệm 4 lựa chọn từ tài liệu môn học. */
+    public function quiz(int $courseId, string $courseName, int $numQuestions = 5, string $difficulty = 'medium', ?array $documentIds = null, string $topic = ''): array
+    {
+        $payload = [
+            'course_id' => $courseId,
+            'course_name' => $courseName,
+            'num_questions' => $numQuestions,
+            'difficulty' => $difficulty,
+            'topic' => $topic,
+        ];
+        if (! empty($documentIds)) {
+            $payload['document_ids'] = array_values(array_map('intval', $documentIds));
+        }
+        $res = $this->http->post('quiz', ['json' => $payload, 'timeout' => 90]);
+
+        return json_decode((string) $res->getBody(), true)['questions'] ?? [];
+    }
+
+    /** Tóm tắt nội dung một tài liệu đã lập chỉ mục. */
+    public function summarize(string $courseName, int $documentId, string $documentName): string
+    {
+        $res = $this->http->post('summarize', ['json' => [
+            'course_name' => $courseName,
+            'document_id' => $documentId,
+            'document_name' => $documentName,
+        ], 'timeout' => 90]);
+
+        return (string) (json_decode((string) $res->getBody(), true)['summary'] ?? '');
+    }
+
     /** Lý do lỗi dễ đọc cho giảng viên, thay cho thông báo HTTP thô của Guzzle. */
     public static function reason(Throwable $e): string
     {

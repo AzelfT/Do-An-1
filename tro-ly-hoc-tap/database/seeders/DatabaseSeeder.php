@@ -13,30 +13,43 @@ class DatabaseSeeder extends Seeder
     use WithoutModelEvents;
 
     /**
-     * Dữ liệu mẫu để chạy thử trên Laragon.
-     * Tài khoản test (mật khẩu chung: password):
-     *   admin@tlht.test (quản trị) · giangvien@tlht.test (giảng viên) · sinhvien@tlht.test (sinh viên)
+     * Dữ liệu mẫu để chạy thử trên Laragon hoặc mo-app.bat.
+     * Tài khoản mặc định (mật khẩu chung: password):
+     *   admin@tlht.test (quản trị) · giangvien@tlht.test (giảng viên) · sinhvien@tlht.test (sinh viên, MSSV: 22004001)
+     * Cùng 3 giảng viên và 8 sinh viên bổ sung từ DemoAccountsSeeder.
      */
     public function run(): void
     {
-        $admin = User::create(['name' => 'Quản trị viên', 'email' => 'admin@tlht.test', 'password' => 'password', 'role' => 'admin']);
-        $lecturer = User::create(['name' => 'Giảng viên mẫu', 'email' => 'giangvien@tlht.test', 'password' => 'password', 'role' => 'lecturer']);
-        $student = User::create(['name' => 'Sinh viên mẫu', 'email' => 'sinhvien@tlht.test', 'password' => 'password', 'role' => 'student']);
+        $admin = User::firstOrCreate(
+            ['email' => 'admin@tlht.test'],
+            ['name' => 'Quản trị viên', 'password' => 'password', 'role' => 'admin']
+        );
+        $lecturer = User::firstOrCreate(
+            ['email' => 'giangvien@tlht.test'],
+            ['name' => 'Giảng viên mẫu', 'password' => 'password', 'role' => 'lecturer']
+        );
+        $student = User::firstOrCreate(
+            ['email' => 'sinhvien@tlht.test'],
+            ['name' => 'Sinh viên mẫu', 'student_code' => '22004001', 'password' => 'password', 'role' => 'student']
+        );
 
-        $ctdl = Course::create([
-            'code' => 'CTDL',
-            'name' => 'Cấu trúc dữ liệu và giải thuật',
-            'description' => 'Môn học thử nghiệm cho trợ lý học tập ảo.',
-        ]);
-        $ctdl->users()->attach($lecturer->id, ['role_in_course' => 'lecturer']);
-        $ctdl->users()->attach($student->id, ['role_in_course' => 'student']);
+        $ctdl = Course::firstOrCreate(
+            ['code' => 'CTDL'],
+            ['name' => 'Cấu trúc dữ liệu và giải thuật', 'description' => 'Môn học thử nghiệm cho trợ lý học tập ảo.']
+        );
+        $ctdl->users()->syncWithoutDetaching([$lecturer->id => ['role_in_course' => 'lecturer']]);
+        $ctdl->users()->syncWithoutDetaching([$student->id => ['role_in_course' => 'student']]);
 
         foreach ([$admin, $lecturer, $student] as $u) {
-            $u->markEmailAsVerified(); // tài khoản mẫu không cần xác minh email
+            if (! $u->hasVerifiedEmail()) {
+                $u->markEmailAsVerified(); // tài khoản mẫu không cần xác minh email
+            }
         }
 
         foreach (Setting::DEFAULTS as $key => $value) {
-            Setting::create(['key' => $key, 'value' => $value]);
+            Setting::firstOrCreate(['key' => $key], ['value' => $value]);
         }
+
+        $this->call(DemoAccountsSeeder::class);
     }
 }

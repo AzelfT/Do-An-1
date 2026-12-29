@@ -12,10 +12,20 @@ class Message extends Model
     const UPDATED_AT = null;
 
     protected $fillable = [
-        'conversation_id', 'role', 'content', 'rewritten_query', 'answered', 'latency_ms', 'tokens_used',
+        'conversation_id', 'parent_id', 'role', 'content', 'rewritten_query', 'answered', 'latency_ms', 'tokens_used',
     ];
 
     protected $casts = ['answered' => 'boolean'];
+
+    public function parent(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(Message::class, 'parent_id');
+    }
+
+    public function bookmarks(): HasMany
+    {
+        return $this->hasMany(Bookmark::class);
+    }
 
     public function conversation(): BelongsTo
     {

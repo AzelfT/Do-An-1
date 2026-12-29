@@ -23,6 +23,14 @@
             <x-input-error class="mt-2" :messages="$errors->get('name')" />
         </div>
 
+        @if ($user->isStudent())
+            <div>
+                <x-input-label for="student_code" value="Mã số sinh viên (MSSV)" />
+                <x-text-input id="student_code" name="student_code" type="text" class="mt-1 block w-full uppercase font-mono" :value="old('student_code', $user->student_code)" maxlength="30" placeholder="VD: 22004001" />
+                <x-input-error class="mt-2" :messages="$errors->get('student_code')" />
+            </div>
+        @endif
+
         <div>
             <x-input-label for="email" :value="__('Email')" />
             <x-text-input id="email" name="email" type="email" class="mt-1 block w-full" :value="old('email', $user->email)" required autocomplete="username" />

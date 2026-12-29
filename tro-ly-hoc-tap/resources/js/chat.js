@@ -1,4 +1,4 @@
-// Giao diện chat: gửi câu hỏi, đọc luồng SSE, hiển thị Markdown và trích dẫn bấm được.
+// Giao diện chat: gửi câu hỏi, đọc luồng SSE, Markdown, trích dẫn, lưu sổ tay, sao chép và thử lại.
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 
@@ -9,7 +9,13 @@ const input = document.getElementById('question');
 const sendBtn = document.getElementById('send-btn');
 const stopBtn = document.getElementById('stop-btn');
 const sourceBody = document.getElementById('source-body');
+const quotaBadge = document.getElementById('quota-badge');
 let controller = null;
+
+function updateQuota(remaining) {
+    if (!quotaBadge || remaining === null || remaining === undefined || !cfg.dailyLimit) return;
+    quotaBadge.textContent = `Còn ${remaining}/${cfg.dailyLimit} lượt`;
+}
 
 // Markdown -> HTML an toàn, đổi [n] thành nút xem nguồn (bỏ qua mã nguồn: a[1] không phải trích dẫn)
 function render(el, text, sources) {
@@ -30,11 +36,9 @@ function render(el, text, sources) {
 
 const place = (s) => `${escapeHtml(s.file || 'Tài liệu')}${s.page ? `, tr. ${s.page}` : ''}${s.section ? ` · ${escapeHtml(s.section)}` : ''}`;
 
-// Trích đoạn là bảng Markdown thì vẽ thành bảng, còn lại giữ nguyên văn trong ngoặc kép
 const quoteHtml = (q) => /^\|.*\n\|[\s:|-]+\n/.test(q)
     ? `<div class="prose prose-sm max-w-none overflow-x-auto whitespace-normal prose-table:my-1">${DOMPurify.sanitize(marked.parse(q))}</div>` : `“${escapeHtml(q)}”`;
 
-// Trích nguyên văn phần tài liệu đã dùng để trả lời; tin nhắn cũ chưa có trích đoạn thì chỉ hiện tên nguồn
 function quoteList(sources) {
     const quoted = (sources || []).filter((s) => s.quote);
     if (!quoted.length) {
@@ -58,17 +62,19 @@ function paintStars(bar, rating) {
         b.classList.toggle('on', Number(b.dataset.star) <= Number(rating || 0));
         b.setAttribute('aria-pressed', String(Number(b.dataset.star) === Number(rating || 0)));
     });
-    bar.querySelector('.star-label').textContent = rating ? `${rating}/5 · ${LEVELS[rating]}` : 'Đánh giá câu trả lời';
+    bar.querySelector('.star-label').textContent = rating ? `${rating}/5 · ${LEVELS[rating]}` : 'Đánh giá';
     bar.querySelector('.comment-form').classList.toggle('hidden', !rating);
 }
 
-function feedbackBar(id, comment, canSuggest) {
+function feedbackBar(id, comment, canSuggest, bookmarked) {
     const stars = [1, 2, 3, 4, 5].map((n) =>
         `<button type="button" class="star" data-star="${n}" aria-label="${n} sao" title="${n} sao · ${LEVELS[n]}">★</button>`).join('');
     return `<div class="mt-2 text-xs text-gray-500" data-feedback="${id}">
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span class="stars" role="group" aria-label="Đánh giá từ 1 đến 5 sao">${stars}</span><span class="star-label"></span>
-            ${canSuggest ? '<button type="button" class="suggest-btn" title="Tính một lượt hỏi">Gợi ý câu hỏi ôn tập</button>' : ''}
+            <button type="button" class="bookmark-btn font-medium ${bookmarked ? 'text-amber-600' : 'text-gray-500'} hover:underline" data-message="${id}">${bookmarked ? '★ Đã lưu sổ tay' : '☆ Lưu sổ tay'}</button>
+            <button type="button" class="copy-btn text-gray-500 hover:underline">Sao chép</button>
+            ${canSuggest ? '<button type="button" class="suggest-btn" title="Tính một lượt hỏi">Gợi ý ôn tập</button>' : ''}
         </div>
         <form class="comment-form mt-2 hidden gap-2">
             <input name="comment" maxlength="1000" value="${escapeHtml(comment || '')}" placeholder="Góp ý thêm (không bắt buộc)" class="input w-full max-w-sm py-1.5 text-xs">
@@ -80,16 +86,16 @@ function feedbackBar(id, comment, canSuggest) {
 }
 
 function escapeHtml(s) {
-    return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-function decorate(wrapper, sources, { messageId, rating, comment, answered }) {
+function decorate(wrapper, sources, { messageId, rating, comment, answered, bookmarked }) {
     wrapper.dataset.sources = JSON.stringify(sources || []);
     wrapper.querySelector('.extras')?.remove();
     const extras = document.createElement('div');
     extras.className = 'extras';
-    const useful = answered && sources?.length > 0; // câu "chưa có thông tin" thì không có gì để trích
-    extras.innerHTML = (useful ? quoteList(sources) : '') + (messageId ? feedbackBar(messageId, comment, useful) : '');
+    const useful = answered && sources?.length > 0;
+    extras.innerHTML = (useful ? quoteList(sources) : '') + (messageId ? feedbackBar(messageId, comment, useful, bookmarked) : '');
     wrapper.appendChild(extras);
     if (messageId) paintStars(extras.querySelector('[data-feedback]'), rating);
 }
@@ -111,17 +117,27 @@ document.querySelectorAll('.assistant-msg').forEach((w) => {
     const md = w.querySelector('.md');
     render(md, md.dataset.raw, sources);
     decorate(w, sources, {
-        messageId: w.dataset.messageId, rating: Number(w.dataset.rating), comment: w.dataset.comment, answered: w.dataset.answered === '1',
+        messageId: w.dataset.messageId,
+        rating: Number(w.dataset.rating),
+        comment: w.dataset.comment,
+        answered: w.dataset.answered === '1',
+        bookmarked: w.dataset.bookmarked === '1',
     });
 });
 if (box) box.scrollTop = box.scrollHeight;
 
-// Khung bên phải: đoạn gốc, phần được trích tô sáng
+// Khung bên phải: đoạn gốc, phần được trích tô sáng (có try/catch khi mất mạng)
 async function openSource(src) {
     const head = `<div class="font-medium text-gray-800">[${src.rank}] ${escapeHtml(src.file || 'Tài liệu')}</div>
         <div class="mb-2 text-xs text-gray-500">${src.page ? `Trang ${src.page}` : ''}${src.section ? ` · ${escapeHtml(src.section)}` : ''}</div>`;
     sourceBody.innerHTML = 'Đang tải...';
-    const res = src.chunk_id ? await fetch(`${cfg.chunkUrl}/${src.chunk_id}`, { headers: { Accept: 'application/json' } }) : null;
+    let res = null;
+    try {
+        res = src.chunk_id ? await fetch(`${cfg.chunkUrl}/${src.chunk_id}`, { headers: { Accept: 'application/json' } }) : null;
+    } catch (_) {
+        sourceBody.innerHTML = head + '<p class="text-xs text-red-600">Không kết nối được máy chủ để tải đoạn nguồn.</p>';
+        return;
+    }
     if (!res?.ok) {
         sourceBody.innerHTML = head + (src.quote ? `<p class="whitespace-pre-wrap text-gray-700">“${escapeHtml(src.quote)}”</p>` : '')
             + '<p class="mt-2 text-xs text-amber-700">Tài liệu đã được cập nhật hoặc xóa sau câu trả lời này nên không còn đoạn gốc đầy đủ.</p>';
@@ -135,9 +151,10 @@ async function openSource(src) {
     sourceBody.querySelector('mark')?.scrollIntoView({ block: 'nearest' });
 }
 
-async function saveFeedback(bar, body) {
+async function saveFeedback(bar, body, submitBtn = null) {
     const note = bar.querySelector('.feedback-note');
     const before = Number(bar.dataset.rating);
+    if (submitBtn) submitBtn.disabled = true;
     paintStars(bar, body.rating);
     try {
         await post(`${cfg.messageUrl}/${bar.dataset.feedback}/feedback`, body);
@@ -145,6 +162,24 @@ async function saveFeedback(bar, body) {
     } catch (err) {
         paintStars(bar, before);
         note.textContent = err.message;
+    } finally {
+        if (submitBtn) submitBtn.disabled = false;
+    }
+}
+
+async function toggleBookmark(btn) {
+    btn.disabled = true;
+    const note = btn.closest('[data-feedback]').querySelector('.feedback-note');
+    try {
+        const data = await post(`${cfg.messageUrl}/${btn.dataset.message}/bookmark`, {});
+        btn.textContent = data.bookmarked ? '★ Đã lưu sổ tay' : '☆ Lưu sổ tay';
+        btn.classList.toggle('text-amber-600', data.bookmarked);
+        btn.classList.toggle('text-gray-500', !data.bookmarked);
+        note.textContent = data.message;
+    } catch (err) {
+        note.textContent = err.message;
+    } finally {
+        btn.disabled = false;
     }
 }
 
@@ -153,8 +188,9 @@ async function loadSuggestions(btn) {
     btn.disabled = true;
     list.textContent = 'Đang soạn câu hỏi...';
     try {
-        const { questions } = await post(`${cfg.messageUrl}/${btn.closest('[data-feedback]').dataset.feedback}/suggestions`, {});
-        list.innerHTML = questions.map((q) => `<button type="button" class="ask-chip">${escapeHtml(q)}</button>`).join('') || 'Chưa có gợi ý phù hợp.';
+        const data = await post(`${cfg.messageUrl}/${btn.closest('[data-feedback]').dataset.feedback}/suggestions`, {});
+        updateQuota(data.remaining);
+        list.innerHTML = (data.questions || []).map((q) => `<button type="button" class="ask-chip">${escapeHtml(q)}</button>`).join('') || 'Chưa có gợi ý phù hợp.';
     } catch (err) {
         list.textContent = err.message;
         btn.disabled = false;
@@ -170,16 +206,34 @@ document.addEventListener('click', (e) => {
     }
     const star = e.target.closest('[data-star]');
     if (star) { saveFeedback(star.closest('[data-feedback]'), { rating: Number(star.dataset.star) }); return; }
+    const bm = e.target.closest('.bookmark-btn');
+    if (bm) { toggleBookmark(bm); return; }
+    const cp = e.target.closest('.copy-btn');
+    if (cp) {
+        const raw = cp.closest('.assistant-msg').querySelector('.md').dataset.raw || cp.closest('.assistant-msg').querySelector('.md').innerText;
+        navigator.clipboard?.writeText(raw);
+        cp.textContent = 'Đã chép';
+        setTimeout(() => { cp.textContent = 'Sao chép'; }, 1500);
+        return;
+    }
     const suggest = e.target.closest('.suggest-btn');
     if (suggest) { loadSuggestions(suggest); return; }
+    const retry = e.target.closest('.retry-btn');
+    if (retry && !input.disabled) {
+        retry.closest('.flex.gap-3')?.remove();
+        ask(retry.dataset.question, true);
+        return;
+    }
     const chip = e.target.closest('.ask-chip');
     if (chip && !input.disabled) ask(chip.textContent);
 });
+
 document.addEventListener('submit', (e) => {
     if (!e.target.matches('.comment-form')) return;
     e.preventDefault();
     const bar = e.target.closest('[data-feedback]');
-    saveFeedback(bar, { rating: Number(bar.dataset.rating), comment: e.target.comment.value.trim() });
+    const btn = e.target.querySelector('button');
+    saveFeedback(bar, { rating: Number(bar.dataset.rating), comment: e.target.comment.value.trim() }, btn);
 });
 
 function addUserBubble(text) {
@@ -204,16 +258,23 @@ function addAssistantBubble() {
     return w;
 }
 
-// Gợi ý câu hỏi ở hội thoại trống
+function appendErrorWithRetry(wrapper, message, question) {
+    const errDiv = document.createElement('div');
+    errDiv.className = 'mt-2 flex flex-wrap items-center gap-2 text-xs text-red-600';
+    errDiv.innerHTML = `<span>${escapeHtml(message)}</span><button type="button" class="retry-btn rounded border border-red-200 bg-white px-2 py-0.5 font-medium text-red-700 hover:bg-red-50" data-question="${escapeHtml(question)}">Thử lại</button>`;
+    wrapper.appendChild(errDiv);
+}
+
 document.querySelectorAll('[data-suggest]').forEach((b) => b.addEventListener('click', () => {
     input.value = b.dataset.suggest;
     input.focus();
 }));
 
-// Tên hội thoại được đặt theo câu hỏi đầu tiên
 function setTitle(title) {
-    document.getElementById('conversation-title').value = title;
-    document.getElementById('conversation-active').textContent = title;
+    const ti = document.getElementById('conversation-title');
+    if (ti) ti.value = title;
+    const active = document.getElementById('conversation-active');
+    if (active) active.textContent = title;
 }
 
 function setBusy(busy) {
@@ -222,8 +283,8 @@ function setBusy(busy) {
     input.disabled = busy;
 }
 
-async function ask(question) {
-    addUserBubble(question);
+async function ask(question, isRetry = false) {
+    if (!isRetry) addUserBubble(question);
     const wrapper = addAssistantBubble();
     const md = wrapper.querySelector('.md');
     box.scrollTop = box.scrollHeight;
@@ -236,7 +297,7 @@ async function ask(question) {
         const res = await fetch(form.dataset.url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': cfg.csrf, Accept: 'text/event-stream' },
-            body: JSON.stringify({ content: question }),
+            body: JSON.stringify({ content: question, retry: isRetry }),
             signal: controller.signal,
         });
         if (!res.ok) {
@@ -259,20 +320,30 @@ async function ask(question) {
                 if (line.startsWith('event:')) event = line.slice(6).trim();
                 else if (line.startsWith('data:')) {
                     const data = JSON.parse(line.slice(5));
-                    if (event === 'token') { text += data.text; render(md, text, sources); }
+                    if (event === 'token') { text += data.text; md.dataset.raw = text; render(md, text, sources); }
                     else if (event === 'sources') { sources = data; render(md, text, sources); }
                     else if (event === 'quotes') { data.forEach((q) => { const src = sources.find((x) => x.rank === q.rank); if (src) src.quote = q.quote; }); }
-                    else if (event === 'error') { md.innerHTML = `<span class="text-red-600">${escapeHtml(data.message)}</span>`; }
-                    else if (event === 'done') {
-                        decorate(wrapper, sources, { messageId: data.message_id, answered: data.answered });
+                    else if (event === 'error') {
+                        // Giữ lại phần chữ đã nhận nếu lỗi xảy ra giữa chừng, kèm nút Thử lại
+                        if (!text) md.innerHTML = '';
+                        appendErrorWithRetry(wrapper, data.message, question);
+                    } else if (event === 'done') {
+                        md.dataset.raw = text;
+                        decorate(wrapper, sources, { messageId: data.message_id, answered: data.answered, bookmarked: false });
                         if (data.title) setTitle(data.title);
+                        updateQuota(data.remaining);
                     }
                     box.scrollTop = box.scrollHeight;
                 }
             }
         }
     } catch (err) {
-        if (err.name !== 'AbortError') md.innerHTML = `<span class="text-red-600">${escapeHtml(err.message)}</span>`;
+        if (err.name === 'AbortError') {
+            appendErrorWithRetry(wrapper, 'Đã dừng tạo câu trả lời.', question);
+        } else {
+            if (!text) md.innerHTML = '';
+            appendErrorWithRetry(wrapper, err.message, question);
+        }
     } finally {
         setBusy(false);
         input.focus();

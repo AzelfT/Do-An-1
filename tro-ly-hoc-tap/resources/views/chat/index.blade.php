@@ -10,7 +10,7 @@
         <x-flash />
         <div class="grid grid-cols-1 md:grid-cols-12 gap-5" style="min-height: calc(100vh - 13rem)">
 
-            {{-- Thanh bên trái: môn học + hội thoại --}}
+            {{-- Thanh bên trái: môn học + tìm kiếm + lịch sử hội thoại --}}
             <aside class="md:col-span-3 flex flex-col rounded-2xl bg-white p-4 shadow-sm ring-1 ring-gray-100">
                 <form method="POST" action="{{ route('conversations.store') }}" class="space-y-2">
                     @csrf
@@ -28,12 +28,18 @@
                     </button>
                 </form>
 
-                <div class="mt-6 text-xs font-semibold uppercase tracking-wide text-gray-500">Lịch sử hội thoại</div>
+                <div class="mt-5 flex items-center justify-between text-xs font-semibold uppercase tracking-wide text-gray-500">
+                    <span>Lịch sử hội thoại</span>
+                    @if ($dailyLimit > 0)
+                        <span id="quota-badge" class="rounded-full bg-brand-50 px-2 py-0.5 font-medium normal-case text-brand-700">Còn {{ $remainingToday }}/{{ $dailyLimit }} lượt</span>
+                    @endif
+                </div>
+                <form method="GET" action="{{ $current ? route('chat.show', $current) : route('chat.index') }}" class="mt-2">
+                    <input name="q" value="{{ $search }}" placeholder="Tìm hội thoại..." class="input w-full py-1.5 text-xs">
+                </form>
                 <nav class="mt-2 -mx-1 flex-1 space-y-1 overflow-y-auto">
                     @forelse ($conversations as $conv)
-                        @php
-                            $active = $current && $current->id === $conv->id;
-                        @endphp
+                        @php $active = $current && $current->id === $conv->id; @endphp
                         <a href="{{ route('chat.show', $conv) }}"
                            class="flex items-start gap-2 rounded-lg px-2 py-2 text-sm {{ $active ? 'bg-brand-50 ring-1 ring-brand-100' : 'hover:bg-gray-50' }}">
                             <span class="mt-0.5 rounded px-1.5 py-0.5 text-[10px] font-bold text-white {{ $palette[$conv->course_id % count($palette)] }}">{{ $conv->course->code }}</span>
@@ -43,7 +49,7 @@
                             </span>
                         </a>
                     @empty
-                        <p class="px-1 text-sm text-gray-400">Chưa có hội thoại nào.</p>
+                        <p class="px-1 text-sm text-gray-400">{{ $search !== '' ? 'Không tìm thấy hội thoại.' : 'Chưa có hội thoại nào.' }}</p>
                     @endforelse
                 </nav>
             </aside>
@@ -51,13 +57,16 @@
             {{-- Khung giữa --}}
             <section class="md:col-span-6 flex flex-col rounded-2xl bg-white shadow-sm ring-1 ring-gray-100">
                 @if ($current)
-                    <header class="flex items-center gap-3 border-b px-5 py-3">
+                    <header class="flex items-center gap-2 border-b px-5 py-3">
                         <span class="rounded-md px-2 py-1 text-xs font-bold text-white {{ $palette[$current->course_id % count($palette)] }}">{{ $current->course->code }}</span>
                         <form method="POST" action="{{ route('conversations.rename', $current) }}" class="min-w-0 flex-1">
                             @csrf @method('PATCH')
                             <input name="title" id="conversation-title" value="{{ $current->title }}" required maxlength="255" title="Bấm để đổi tên, Enter để lưu"
                                    class="w-full truncate border-0 px-0 font-semibold text-gray-800 focus:ring-0">
                         </form>
+                        <a href="{{ route('conversations.export', $current) }}" class="rounded-lg p-2 text-gray-400 hover:bg-brand-50 hover:text-brand-600" title="Xuất hội thoại Markdown">
+                            <svg class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+                        </a>
                         <form method="POST" action="{{ route('conversations.destroy', $current) }}" onsubmit="return confirm('Xóa hội thoại này?')">
                             @csrf @method('DELETE')
                             <button class="rounded-lg p-2 text-gray-400 hover:bg-red-50 hover:text-red-600" title="Xóa hội thoại">
@@ -88,6 +97,7 @@
                                     <x-bot-avatar />
                                     <div class="assistant-msg min-w-0 max-w-[90%]" data-message-id="{{ $m->id }}" data-rating="{{ $m->feedback?->rating }}"
                                          data-comment="{{ $m->feedback?->comment }}" data-answered="{{ $m->answered ? 1 : 0 }}"
+                                         data-bookmarked="{{ in_array($m->id, $bookmarkedIds, true) ? 1 : 0 }}"
                                          data-sources="{{ $srcs->toJson(JSON_UNESCAPED_UNICODE) }}">
                                         <div class="md prose prose-sm max-w-none rounded-2xl rounded-tl-sm bg-slate-50 px-4 py-3 ring-1 ring-gray-100" data-raw="{{ $m->content }}"></div>
                                     </div>
@@ -125,7 +135,10 @@
                         <div class="rounded-2xl bg-gradient-to-r from-brand-700 to-brand-500 p-6 text-white">
                             <div class="text-sm text-brand-100">Xin chào,</div>
                             <div class="text-2xl font-bold">{{ $user->name }}</div>
-                            <p class="mt-2 max-w-md text-sm text-brand-100">Chọn một môn học bên dưới để bắt đầu hỏi đáp với trợ lý học tập.</p>
+                            @if ($user->student_code)
+                                <div class="mt-0.5 text-xs font-mono text-brand-100">MSSV: {{ $user->student_code }}</div>
+                            @endif
+                            <p class="mt-2 max-w-md text-sm text-brand-100">Chọn một môn học bên dưới để bắt đầu hỏi đáp, xem học liệu hoặc làm trắc nghiệm ôn tập.</p>
                         </div>
                         <div class="mt-5 grid gap-3 sm:grid-cols-2">
                             @forelse ($courses as $c)
@@ -136,7 +149,7 @@
                                         <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-xs font-bold text-white {{ $palette[$c->id % count($palette)] }}">{{ \Illuminate\Support\Str::limit($c->code, 5, '') }}</span>
                                         <span class="min-w-0">
                                             <span class="block font-semibold text-gray-800 group-hover:text-brand-700">{{ $c->name }}</span>
-                                            <span class="block text-xs text-gray-500">{{ $c->documents()->where('status', 'ready')->count() }} tài liệu sẵn sàng · Bấm để hỏi</span>
+                                            <span class="block text-xs text-gray-500">{{ $c->ready_docs_count }} tài liệu sẵn sàng · Bấm để hỏi</span>
                                         </span>
                                     </button>
                                 </form>
@@ -164,6 +177,7 @@
             csrf: '{{ csrf_token() }}',
             chunkUrl: '{{ url('/chunks') }}',
             messageUrl: '{{ url('/messages') }}',
+            dailyLimit: {{ $dailyLimit }},
             botAvatar: @js(view('components.bot-avatar')->render()),
             initial: @js($initial),
         };

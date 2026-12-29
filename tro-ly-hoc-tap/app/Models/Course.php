@@ -24,4 +24,14 @@ class Course extends Model
     {
         return $this->hasMany(Conversation::class);
     }
+
+    public function announcements(): HasMany
+    {
+        return $this->hasMany(CourseAnnouncement::class)->latest('is_pinned')->latest();
+    }
+
+    public function quizAttempts(): HasMany
+    {
+        return $this->hasMany(QuizAttempt::class);
+    }
 }

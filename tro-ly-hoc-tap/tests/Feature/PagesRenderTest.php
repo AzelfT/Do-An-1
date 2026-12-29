@@ -36,5 +36,11 @@ class PagesRenderTest extends TestCase
         $this->actingAs($admin)->get('/admin/users')->assertOk();
         $this->actingAs($admin)->get('/admin/settings')->assertOk();
         $this->actingAs($student)->get('/profile')->assertOk();
+        $this->actingAs($student)->get("/materials/{$course->id}")->assertOk();
+        $this->actingAs($student)->get('/quizzes')->assertOk();
+        $this->actingAs($student)->get('/bookmarks')->assertOk();
+        $this->actingAs($student)->get('/announcements')->assertOk();
+        $this->actingAs($lecturer)->get("/members/{$course->id}")->assertOk();
+        $this->actingAs($lecturer)->get('/announcements')->assertOk();
     }
 }

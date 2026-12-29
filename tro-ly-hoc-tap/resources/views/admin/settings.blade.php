@@ -19,7 +19,19 @@
                         </div>
                     @endforeach
                 </div>
-                <p class="mt-2 text-xs text-gray-500">Rerank: {{ ($health['rerank'] ?? false) ? 'bật' : 'tắt' }}. Lưu vector: {{ ($health['vector_store'] ?? 'chroma') === 'mysql' ? 'MySQL' : 'ChromaDB' }}. Model và kích thước đoạn đổi trong biến môi trường của AI Service.</p>
+                <p class="mt-2 text-xs text-gray-500">
+                    Rerank: {{ ($health['rerank'] ?? false) ? 'bật' : 'tắt' }} ·
+                    Ngưỡng cosine: {{ $health['vector_min_score'] ?? 0 }} ·
+                    Lưu vector: {{ ($health['vector_store'] ?? 'chroma') === 'mysql' ? 'MySQL' : 'ChromaDB' }} ·
+                    Đồng bộ chỉ mục:
+                    @if (($health['in_sync'] ?? null) === true)
+                        <span class="font-semibold text-accent-700">Khớp ({{ $health['vectors'] }}/{{ $health['db_chunks'] }})</span>
+                    @elseif (($health['in_sync'] ?? null) === false)
+                        <span class="font-semibold text-red-600">Lệch ({{ $health['vectors'] }} vector / {{ $health['db_chunks'] }} đoạn)</span>
+                    @else
+                        <span>—</span>
+                    @endif
+                </p>
             @else
                 <div class="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">Không kết nối được AI Service tại {{ config('services.ai.url') }}. Hãy chạy start-ai-service.bat.</div>
             @endif
