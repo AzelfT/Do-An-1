@@ -53,6 +53,8 @@ class ChatController extends Controller
             'current' => $conversation,
             'search' => $search,
             'bookmarkedIds' => $bookmarkedIds,
+            'canAsk' => ! $conversation || $user->canAccessCourse($conversation->course),
+            'hasDocuments' => ! $conversation || self::hasDocuments($conversation->course),
             'remainingToday' => DailyUsage::remaining($user),
             'dailyLimit' => (int) Setting::get('rag.daily_limit'),
         ]);
@@ -64,10 +66,9 @@ class ChatController extends Controller
         $course = Course::findOrFail($data['course_id']);
         abort_unless($request->user()->canAccessCourse($course), 403);
 
-        $conversation = $request->user()->conversations()->create([
-            'course_id' => $course->id,
-            'title' => 'Hội thoại mới',
-        ]);
+        // Hội thoại đã mở mà chưa hỏi gì thì dùng lại, để lịch sử không đầy các mục trống
+        $conversation = $request->user()->conversations()->where('course_id', $course->id)->doesntHave('messages')->latest('id')->first()
+            ?? $request->user()->conversations()->create(['course_id' => $course->id, 'title' => 'Hội thoại mới']);
 
         return redirect()->route('chat.show', $conversation);
     }
@@ -139,6 +140,19 @@ class ChatController extends Controller
         return response()->json(['message' => "Bạn đã hỏi đủ {$limit} câu trong hôm nay. Vui lòng quay lại vào ngày mai."], 429);
     }
 
+    /** Có tài liệu dùng được chưa; tài liệu đang xử lý lại vẫn dùng được các đoạn cũ. */
+    private static function hasDocuments(Course $course): bool
+    {
+        return $course->documents()->where('is_active', true)
+            ->where(fn ($q) => $q->where('status', 'ready')->orWhere('num_chunks', '>', 0))->exists();
+    }
+
+    /** Rời lớp thì vẫn xem lại hội thoại cũ nhưng không dùng tài liệu của lớp để hỏi tiếp. */
+    private function notInCourse(Course $course): JsonResponse
+    {
+        return response()->json(['message' => "Bạn không còn trong lớp {$course->code} nên không hỏi tiếp được."], 403);
+    }
+
     /**
      * Gửi câu hỏi: giữ lượt nguyên tử, gọi AI Service và chuyển tiếp luồng SSE tới trình duyệt.
      * Nếu AI lỗi hoặc không trả kết quả thì hoàn lại lượt hỏi ngay lập tức.
@@ -152,6 +166,12 @@ class ChatController extends Controller
         ]);
 
         $user = $request->user();
+        if (! $user->canAccessCourse($conversation->course)) {
+            return $this->notInCourse($conversation->course);
+        }
+        if (! self::hasDocuments($conversation->course)) {
+            return response()->json(['message' => "Lớp {$conversation->course->code} chưa có tài liệu nào nên trợ lý chưa trả lời được. Bạn không bị trừ lượt hỏi."], 422);
+        }
         $dailyLimit = (int) Setting::get('rag.daily_limit');
         if (! DailyUsage::tryConsume($user, $dailyLimit)) {
             return $this->dailyLimitError($dailyLimit);
@@ -189,7 +209,9 @@ class ChatController extends Controller
         ] + Setting::ragOptions();
 
         return response()->stream(function () use ($ai, $payload, $conversation, $user, $userMessage) {
-            @set_time_limit(300);
+            if (function_exists('set_time_limit')) { // hosting miễn phí có thể tắt hàm này
+                @set_time_limit(300);
+            }
             $send = function (string $event, array $data) {
                 echo "event: {$event}\ndata: ".json_encode($data, JSON_UNESCAPED_UNICODE)."\n\n";
                 if (ob_get_level() > 0) {
@@ -308,7 +330,13 @@ class ChatController extends Controller
     public function suggestions(Request $request, Message $message, AiServiceClient $ai)
     {
         abort_unless($message->conversation->user_id === $request->user()->id && $message->role === 'assistant', 403);
-        $sources = $message->sources->whereNotNull('chunk_id');
+        if (! $request->user()->canAccessCourse($message->conversation->course)) {
+            return $this->notInCourse($message->conversation->course);
+        }
+        // Bỏ các đoạn thuộc tài liệu giảng viên đã ẩn
+        $visible = Chunk::whereKey($message->sources->pluck('chunk_id')->filter())
+            ->whereHas('document', fn ($q) => $q->where('is_active', true))->pluck('id');
+        $sources = $message->sources->whereIn('chunk_id', $visible);
         $chunkIds = ($sources->whereNotNull('quote')->isEmpty() ? $sources : $sources->whereNotNull('quote'))->pluck('chunk_id');
         if (! $message->answered || $chunkIds->isEmpty()) {
             return response()->json(['message' => 'Câu trả lời này không có đoạn tài liệu để tạo câu hỏi ôn tập.'], 422);
@@ -337,6 +365,8 @@ class ChatController extends Controller
     {
         $course = Course::findOrFail($chunk->course_id);
         abort_unless($request->user()->canAccessCourse($course), 403);
+        // Tài liệu đang ẩn: sinh viên chỉ còn thấy phần trích đã lưu cùng câu trả lời
+        abort_unless($chunk->document->is_active || $request->user()->teaches($course), 404);
 
         return response()->json([
             'file' => $chunk->document->original_name,

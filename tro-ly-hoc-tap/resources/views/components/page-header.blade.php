@@ -1,18 +1,11 @@
-{{-- Tiêu đề trang trên nền gradient: <x-page-header title="..." subtitle="..." icon="path-d"> nút bên phải </x-page-header> --}}
-@props(['title', 'subtitle' => null, 'icon' => null])
-<div class="flex flex-wrap items-center justify-between gap-4">
-    <div class="flex items-center gap-4">
-        @if ($icon)
-            <span class="flex h-12 w-12 items-center justify-center rounded-xl bg-white/15 ring-1 ring-white/20">
-                <svg class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="{{ $icon }}"/></svg>
-            </span>
-        @endif
-        <div>
-            <h1 class="text-2xl font-bold">{{ $title }}</h1>
-            @if ($subtitle)<p class="text-sm text-brand-100">{{ $subtitle }}</p>@endif
-        </div>
+{{-- <x-page-header title="..." subtitle="..."> nút bên phải </x-page-header> --}}
+@props(['title', 'subtitle' => null])
+<div {{ $attributes->merge(['class' => 'mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-4']) }}>
+    <div class="min-w-0">
+        <h1 class="text-2xl font-bold leading-tight sm:text-[28px]">{{ $title }}</h1>
+        @if ($subtitle)<p class="mt-1.5 max-w-2xl text-[15px] text-slate-500">{{ $subtitle }}</p>@endif
     </div>
     @if ($slot->isNotEmpty())
-        <div class="flex items-center gap-3">{{ $slot }}</div>
+        <div class="flex flex-wrap items-center gap-2">{{ $slot }}</div>
     @endif
 </div>

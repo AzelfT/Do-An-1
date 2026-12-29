@@ -52,7 +52,7 @@ class AccessControlTest extends TestCase
         $intruder = User::factory()->create(['role' => 'student']);
         $conversation = Conversation::create(['user_id' => $owner->id, 'course_id' => $course->id, 'title' => 'x']);
 
-        $this->actingAs($intruder)->get("/chat/{$conversation->id}")->assertForbidden();
+        $this->actingAs($intruder)->get("/hoi-dap/{$conversation->id}")->assertForbidden();
         $this->actingAs($intruder)->postJson("/conversations/{$conversation->id}/messages", ['content' => 'hi'])->assertForbidden();
     }
 
@@ -61,6 +61,8 @@ class AccessControlTest extends TestCase
         \App\Models\Setting::create(['key' => 'rag.daily_limit', 'value' => '2']);
         $course = $this->course();
         $student = User::factory()->create(['role' => 'student']);
+        $course->enroll($student);
+        $course->documents()->create(['original_name' => 'a.txt', 'file_path' => 'a', 'file_type' => 'txt', 'file_hash' => str_repeat('a', 64), 'status' => 'ready']);
         $conversation = Conversation::create(['user_id' => $student->id, 'course_id' => $course->id, 'title' => 'x']);
         \App\Models\DailyUsage::record($student);
         \App\Models\DailyUsage::record($student);
@@ -105,10 +107,10 @@ class AccessControlTest extends TestCase
         $this->assertDatabaseHas('courses', ['code' => 'QTM']);
     }
 
-    public function test_dashboard_redirects_by_role(): void
+    public function test_dashboard_differs_by_role(): void
     {
-        $this->actingAs(User::factory()->create(['role' => 'admin']))->get('/dashboard')->assertRedirect('/admin/courses');
-        $this->actingAs(User::factory()->create(['role' => 'lecturer']))->get('/dashboard')->assertRedirect('/documents');
-        $this->actingAs(User::factory()->create(['role' => 'student']))->get('/dashboard')->assertRedirect('/chat');
+        $this->actingAs(User::factory()->create(['role' => 'admin']))->get('/dashboard')->assertOk()->assertSee('Cần xử lý');
+        $this->actingAs(User::factory()->create(['role' => 'lecturer']))->get('/dashboard')->assertOk()->assertSee('chưa được phân công');
+        $this->actingAs(User::factory()->create(['role' => 'student']))->get('/dashboard')->assertOk()->assertSee('chưa ở trong lớp nào');
     }
 }

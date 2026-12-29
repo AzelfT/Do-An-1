@@ -9,7 +9,7 @@ from . import config, db
 MAX_CACHED_COURSES = 20
 
 
-def _model_key() -> str:
+def model_key() -> str:
     """Vector của mỗi mô hình được tách riêng: đổi EMBED_MODEL thì vector cũ không bị trộn."""
     return "".join(ch if ch.isalnum() else "_" for ch in config.EMBED_MODEL.split("/")[-1].lower())[:53]
 
@@ -19,7 +19,7 @@ class ChromaStore:
         import chromadb
 
         client = chromadb.PersistentClient(path=config.CHROMA_DIR)
-        self.col = client.get_or_create_collection(name="chunks_" + _model_key(), metadata={"hnsw:space": "cosine"})
+        self.col = client.get_or_create_collection(name="chunks_" + model_key(), metadata={"hnsw:space": "cosine"})
 
     def add(self, document_id: int, course_id: int, ids: list[int], vectors: list[list[float]]) -> None:
         for i in range(0, len(ids), 500):
@@ -70,7 +70,7 @@ class MySqlStore:
             self.cache.pop(course_id, None)
 
     def add(self, document_id: int, course_id: int, ids: list[int], vectors: list[list[float]]) -> None:
-        rows = [(cid, document_id, course_id, _model_key(), np.asarray(v, dtype="<f4").tobytes())
+        rows = [(cid, document_id, course_id, model_key(), np.asarray(v, dtype="<f4").tobytes())
                 for cid, v in zip(ids, vectors)]
         with db.connect() as conn, conn.cursor() as cur:
             for i in range(0, len(rows), 100):
@@ -107,7 +107,7 @@ class MySqlStore:
                 "SELECT COUNT(*) AS n, COALESCE(MIN(chunk_id), 0) AS mn,"
                 " COALESCE(MAX(chunk_id), 0) AS mx, COALESCE(SUM(chunk_id), 0) AS sm"
                 " FROM chunk_vectors WHERE course_id = %s AND model = %s",
-                (course_id, _model_key()),
+                (course_id, model_key()),
             )
             r = cur.fetchone()
             stamp = (r["n"], r["mn"], r["mx"], int(r["sm"]))
@@ -115,7 +115,7 @@ class MySqlStore:
                 self.cache.move_to_end(course_id)
                 return self.cache[course_id]
             cur.execute("SELECT chunk_id, vector FROM chunk_vectors WHERE course_id = %s AND model = %s",
-                        (course_id, _model_key()))
+                        (course_id, model_key()))
             rows = cur.fetchall()
         ids = [r["chunk_id"] for r in rows]
         matrix = np.stack([np.frombuffer(r["vector"], dtype="<f4") for r in rows]) if rows else None
@@ -138,7 +138,7 @@ class MySqlStore:
 
     def count(self) -> int:
         with db.connect() as conn, conn.cursor() as cur:
-            cur.execute("SELECT COUNT(*) AS n FROM chunk_vectors WHERE model = %s", (_model_key(),))
+            cur.execute("SELECT COUNT(*) AS n FROM chunk_vectors WHERE model = %s", (model_key(),))
             return cur.fetchone()["n"]
 
 
@@ -148,4 +148,4 @@ def store():
         return MySqlStore()
     if config.VECTOR_STORE == "chroma":
         return ChromaStore()
-    raise RuntimeError(f"VECTOR_STORE không hợp lệ: {config.VECTOR_STORE} (chỉ nhận chroma hoặc mysql)")
+    raise RuntimeError(f"VECTOR_STORE không hợp lệ: {config.VECTOR_STORE} (kho vector chỉ nhận chroma hoặc mysql)")

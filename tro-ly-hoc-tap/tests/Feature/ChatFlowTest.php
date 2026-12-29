@@ -145,7 +145,10 @@ class ChatFlowTest extends TestCase
     {
         Storage::fake('local')->put($this->document->file_path, 'x');
         $this->chunk();
-        $this->mock(AiServiceClient::class, fn (MockInterface $m) => $m->shouldReceive('deleteDocument')->once()->with($this->document->id));
+        $this->mock(AiServiceClient::class, function (MockInterface $m) {
+            $m->shouldReceive('health')->once()->andReturn(['status' => 'ok']);
+            $m->shouldReceive('deleteDocument')->once()->with($this->document->id);
+        });
 
         $this->actingAs(User::factory()->create(['role' => 'admin']))->delete("/admin/courses/{$this->course->id}")->assertSessionHasNoErrors();
 

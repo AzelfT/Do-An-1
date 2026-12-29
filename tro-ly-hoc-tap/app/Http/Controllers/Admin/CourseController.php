@@ -40,8 +40,8 @@ class CourseController extends Controller
     public function index(Request $request)
     {
         $search = trim((string) $request->query('q', ''));
-        $courses = Course::withCount(['documents', 'conversations'])
-            ->with('users')
+        $courses = Course::withCount(['students', 'documents', 'conversations'])
+            ->with('lecturers')
             ->when($search !== '', fn ($q) => $q->where(function ($sub) use ($search) {
                 $sub->where('code', 'like', "%{$search}%")->orWhere('name', 'like', "%{$search}%");
             }))
@@ -53,7 +53,6 @@ class CourseController extends Controller
             'courses' => $courses,
             'search' => $search,
             'lecturers' => User::where('role', 'lecturer')->orderBy('name')->get(['id', 'name', 'email']),
-            'students' => User::where('role', 'student')->orderBy('student_code')->orderBy('name')->get(['id', 'student_code', 'name', 'email']),
         ]);
     }
 
@@ -71,11 +70,30 @@ class CourseController extends Controller
         return back()->with('status', 'Đã cập nhật môn học.');
     }
 
+    /** Báo lỗi kèm lựa chọn vẫn xóa: lúc AI Service hỏng hẳn thì quản trị viên vẫn dọn được môn cũ. */
+    private function aiServiceOff(Course $course)
+    {
+        return back()
+            ->withErrors(['course' => "Chưa xóa được môn {$course->code} vì AI Service chưa chạy nên không dọn được dữ liệu tìm kiếm. Hãy bật AI Service rồi xóa lại."])
+            ->with('forceDelete', route('admin.courses.destroy', $course));
+    }
+
     /** Xóa môn: kiểm tra/dọn vector trước khi xóa file & bản ghi để tránh xóa nửa chừng. */
     public function destroy(Request $request, Course $course, AiServiceClient $ai, DocumentStorage $files)
     {
         $docs = $course->documents()->get();
         $failedVectors = 0;
+        $vectorsInService = config('services.ai.chunk_store') === 'service';
+        if ($vectorsInService && $docs->isNotEmpty() && ! $request->boolean('force')) {
+            // Hỏi trước khi xóa: AI Service tắt giữa chừng sẽ để lại môn còn tài liệu nhưng mất vector
+            try {
+                $ai->health();
+            } catch (Throwable $e) {
+                report($e);
+
+                return $this->aiServiceOff($course);
+            }
+        }
 
         foreach ($docs as $document) {
             try {
@@ -83,7 +101,7 @@ class CourseController extends Controller
             } catch (Throwable $e) {
                 report($e);
                 if (! $request->boolean('force')) {
-                    return back()->withErrors(['course' => 'Chưa xóa được môn vì AI Service chưa chạy nên không dọn được vector.']);
+                    return $this->aiServiceOff($course);
                 }
                 $failedVectors++;
             }

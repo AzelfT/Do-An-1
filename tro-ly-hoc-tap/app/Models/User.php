@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Database\Factories\UserFactory;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -26,6 +27,7 @@ class User extends Authenticatable implements MustVerifyEmail
         'student_code',
         'email',
         'password',
+        'must_change_password',
         'role',
     ];
 
@@ -49,6 +51,7 @@ class User extends Authenticatable implements MustVerifyEmail
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'must_change_password' => 'boolean',
         ];
     }
 
@@ -97,6 +100,14 @@ class User extends Authenticatable implements MustVerifyEmail
     {
         return $this->isAdmin() || $this->courses()->whereKey($course->id)
             ->wherePivot('role_in_course', 'lecturer')->exists();
+    }
+
+    /** Các môn được quản lý: quản trị viên mọi môn, giảng viên môn mình dạy. */
+    public function teachingCourses(): Collection
+    {
+        return $this->isAdmin()
+            ? Course::orderBy('code')->get()
+            : $this->courses()->wherePivot('role_in_course', 'lecturer')->orderBy('code')->get();
     }
 
     /** Danh sách môn hiển thị cho người dùng. */

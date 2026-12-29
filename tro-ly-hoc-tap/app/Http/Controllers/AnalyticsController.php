@@ -14,12 +14,25 @@ use Illuminate\Support\Collection;
 /** Thống kê câu hỏi, token, quiz và đánh giá sao cho giảng viên, quản trị viên (FR10). */
 class AnalyticsController extends Controller
 {
-    /** Quản trị viên xem mọi môn, giảng viên chỉ xem môn mình dạy. */
-    private function courses(User $user): Collection
+    /** Thống kê chỉ tính sinh viên, không tính lượt giảng viên và quản trị viên dùng thử. */
+    private static function students(): Builder
     {
-        return $user->isAdmin()
-            ? Course::orderBy('code')->get()
-            : $user->courses()->wherePivot('role_in_course', 'lecturer')->orderBy('code')->get();
+        return User::where('role', 'student')->select('id');
+    }
+
+    /** Tin nhắn trong hội thoại của sinh viên ở các môn đã cho. */
+    private function messages(array $courseIds): Builder
+    {
+        return Message::query()
+            ->join('conversations', 'conversations.id', '=', 'messages.conversation_id')
+            ->whereIn('conversations.course_id', $courseIds)
+            ->whereIn('conversations.user_id', self::students());
+    }
+
+    /** Ô bắt đầu bằng = + - @ bị Excel hiểu là công thức nên thêm dấu nháy phía trước. */
+    private static function csv($out, array $cells): void
+    {
+        fputcsv($out, array_map(fn ($v) => is_string($v) && preg_match('/^[=+\-@\t\r]/', $v) ? "'".$v : $v, $cells));
     }
 
     private function feedbacks(array $courseIds): Builder
@@ -27,7 +40,8 @@ class AnalyticsController extends Controller
         return Feedback::query()
             ->join('messages', 'messages.id', '=', 'feedbacks.message_id')
             ->join('conversations', 'conversations.id', '=', 'messages.conversation_id')
-            ->whereIn('conversations.course_id', $courseIds);
+            ->whereIn('conversations.course_id', $courseIds)
+            ->whereIn('conversations.user_id', self::students());
     }
 
     /** Đủ 5 mức từ 5 sao xuống 1 sao, mức chưa có ai chọn là 0. */
@@ -46,21 +60,17 @@ class AnalyticsController extends Controller
     /** Bảng tổng hợp: mỗi môn có bao nhiêu câu hỏi, token và lượt đánh giá ở từng mức sao. */
     public function index(Request $request)
     {
-        $courses = $this->courses($request->user());
+        $courses = $request->user()->teachingCourses();
         $ids = $courses->modelKeys();
 
         $counts = $this->feedbacks($ids)
             ->selectRaw('conversations.course_id, feedbacks.rating, COUNT(*) c')
             ->groupBy('conversations.course_id', 'feedbacks.rating')
             ->toBase()->get()->groupBy('course_id');
-        $questions = Message::query()
-            ->join('conversations', 'conversations.id', '=', 'messages.conversation_id')
-            ->whereIn('conversations.course_id', $ids)->where('messages.role', 'user')
+        $questions = $this->messages($ids)->where('messages.role', 'user')
             ->selectRaw('conversations.course_id, COUNT(*) c')->groupBy('conversations.course_id')
             ->toBase()->pluck('c', 'course_id');
-        $tokens = Message::query()
-            ->join('conversations', 'conversations.id', '=', 'messages.conversation_id')
-            ->whereIn('conversations.course_id', $ids)->where('messages.role', 'assistant')
+        $tokens = $this->messages($ids)->where('messages.role', 'assistant')
             ->selectRaw('conversations.course_id, COALESCE(SUM(messages.tokens_used), 0) t')->groupBy('conversations.course_id')
             ->toBase()->pluck('t', 'course_id');
 
@@ -80,9 +90,7 @@ class AnalyticsController extends Controller
         abort_unless($request->user()->teaches($course), 403);
         $star = $request->validate(['sao' => 'nullable|integer|between:1,5'])['sao'] ?? null;
 
-        $questions = Message::query()
-            ->join('conversations', 'conversations.id', '=', 'messages.conversation_id')
-            ->where('conversations.course_id', $course->id);
+        $questions = $this->messages([$course->id]);
 
         $byDay = (clone $questions)->where('messages.role', 'user')
             ->where('messages.created_at', '>=', now()->subDays(13)->startOfDay())
@@ -91,7 +99,7 @@ class AnalyticsController extends Controller
         $unanswered = (clone $questions)->where('messages.role', 'assistant')->where('messages.answered', false);
 
         // Thống kê bài làm trắc nghiệm của sinh viên trong môn
-        $completedQuizzes = QuizAttempt::where('course_id', $course->id)->whereNotNull('completed_at')->get();
+        $completedQuizzes = QuizAttempt::where('course_id', $course->id)->whereIn('user_id', self::students())->whereNotNull('completed_at')->get();
         $avgQuizPct = $completedQuizzes->isNotEmpty()
             ? round($completedQuizzes->avg(fn (QuizAttempt $q) => $q->percentage() ?? 0), 1)
             : null;
@@ -104,7 +112,7 @@ class AnalyticsController extends Controller
 
         return view('analytics.show', [
             'course' => $course,
-            'courses' => $this->courses($request->user()),
+            'courses' => $request->user()->teachingCourses(),
             'totalQuestions' => (clone $questions)->where('messages.role', 'user')->count(),
             'totalTokens' => (int) (clone $questions)->where('messages.role', 'assistant')->sum('messages.tokens_used'),
             'avgLatency' => (int) (clone $questions)->where('messages.role', 'assistant')->avg('messages.latency_ms'),
@@ -113,10 +121,7 @@ class AnalyticsController extends Controller
             'byDay' => $byDay,
             'top' => $top,
             'unansweredCount' => (clone $unanswered)->count(),
-            'unanswered' => Message::query()
-                ->join('conversations', 'conversations.id', '=', 'messages.conversation_id')
-                ->where('conversations.course_id', $course->id)
-                ->where('messages.role', 'assistant')->where('messages.answered', false)
+            'unanswered' => (clone $unanswered)
                 ->with('parent:id,content')
                 ->latest('messages.id')
                 ->select('messages.id', 'messages.parent_id', 'messages.rewritten_query', 'messages.created_at')
@@ -126,7 +131,7 @@ class AnalyticsController extends Controller
             'star' => $star ? (int) $star : null,
             'reviews' => $this->feedbacks([$course->id])->when($star, fn ($q) => $q->where('feedbacks.rating', $star))
                 ->latest('feedbacks.id')->with('message.parent:id,content')->select('feedbacks.*')
-                ->paginate(10)->withQueryString()->fragment('danh-gia'),
+                ->paginate(5)->withQueryString()->fragment('danh-gia'),
         ]);
     }
 
@@ -143,11 +148,11 @@ class AnalyticsController extends Controller
             fwrite($out, "\xEF\xBB\xBF"); // UTF-8 BOM
 
             if ($type === 'reviews') {
-                fputcsv($out, ['Thoi gian', 'So sao', 'Cau hoi goc', 'Cau viet lai', 'Tra loi', 'Gop y']);
+                self::csv($out, ['Thoi gian', 'So sao', 'Cau hoi goc', 'Cau viet lai', 'Tra loi', 'Gop y']);
                 $this->feedbacks([$course->id])->with('message.parent:id,content')->latest('feedbacks.id')
                     ->select('feedbacks.*')->chunk(200, function ($rows) use ($out) {
                         foreach ($rows as $f) {
-                            fputcsv($out, [
+                            self::csv($out, [
                                 (string) $f->created_at,
                                 $f->rating,
                                 $f->message?->parent?->content ?? '',
@@ -158,19 +163,17 @@ class AnalyticsController extends Controller
                         }
                     });
             } elseif ($type === 'unanswered') {
-                fputcsv($out, ['Thoi gian', 'Cau hoi goc', 'Cau viet lai']);
-                Message::query()
-                    ->join('conversations', 'conversations.id', '=', 'messages.conversation_id')
-                    ->where('conversations.course_id', $course->id)
+                self::csv($out, ['Thoi gian', 'Cau hoi goc', 'Cau viet lai']);
+                $this->messages([$course->id])
                     ->where('messages.role', 'assistant')->where('messages.answered', false)
                     ->with('parent:id,content')->latest('messages.id')
                     ->select('messages.*')->chunk(200, function ($rows) use ($out) {
                         foreach ($rows as $m) {
-                            fputcsv($out, [(string) $m->created_at, $m->parent?->content ?? '', (string) $m->rewritten_query]);
+                            self::csv($out, [(string) $m->created_at, $m->parent?->content ?? '', (string) $m->rewritten_query]);
                         }
                     });
             } else {
-                fputcsv($out, ['MSSV', 'Ho ten', 'Email', 'So cau hoi', 'So bai trac nghiem', 'Diem TB (%)']);
+                self::csv($out, ['MSSV', 'Ho ten', 'Email', 'So cau hoi', 'So bai trac nghiem', 'Diem TB (%)']);
                 $students = $course->users()->wherePivot('role_in_course', 'student')->orderBy('student_code')->orderBy('name')->get();
                 foreach ($students as $s) {
                     $qCount = Message::query()
@@ -180,7 +183,7 @@ class AnalyticsController extends Controller
                         ->where('messages.role', 'user')->count();
                     $quizzes = QuizAttempt::where('course_id', $course->id)->where('user_id', $s->id)->whereNotNull('completed_at')->get();
                     $avg = $quizzes->isNotEmpty() ? round($quizzes->avg(fn (QuizAttempt $q) => $q->percentage() ?? 0), 1) : '';
-                    fputcsv($out, [$s->student_code ?? '', $s->name, $s->email, $qCount, $quizzes->count(), $avg]);
+                    self::csv($out, [$s->student_code ?? '', $s->name, $s->email, $qCount, $quizzes->count(), $avg]);
                 }
             }
             fclose($out);

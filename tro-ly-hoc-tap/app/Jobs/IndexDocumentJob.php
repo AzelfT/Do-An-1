@@ -29,7 +29,16 @@ class IndexDocumentJob implements ShouldQueue
             $count = $ai->ingest($doc->id, $doc->course_id, $files->read($doc), $doc->original_name);
             $doc->update(['status' => 'ready', 'num_chunks' => $count]);
         } catch (Throwable $e) {
-            $doc->update(['status' => 'failed', 'error_message' => mb_substr(AiServiceClient::reason($e), 0, 1000)]);
+            $this->failed($e);
         }
+    }
+
+    /** Laravel gọi hàm này khi job quá giờ hoặc worker bị ngắt, nhờ vậy tài liệu không kẹt ở "đang xử lý". */
+    public function failed(?Throwable $e): void
+    {
+        $this->document->update([
+            'status' => 'failed',
+            'error_message' => mb_substr($e ? AiServiceClient::reason($e) : 'Quá trình xử lý bị ngắt giữa chừng.', 0, 1000),
+        ]);
     }
 }

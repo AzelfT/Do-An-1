@@ -1,0 +1,1 @@
+@include('errors.page', ['code' => 403, 'heading' => 'Bạn không có quyền xem trang này', 'text' => $exception->getMessage() && ! str_contains($exception->getMessage(), 'unauthorized') ? $exception->getMessage() : 'Trang này dành cho vai trò khác hoặc cho lớp mà bạn không tham gia.'])

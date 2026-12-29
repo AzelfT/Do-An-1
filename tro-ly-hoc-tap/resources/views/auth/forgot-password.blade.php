@@ -1,19 +1,17 @@
 <x-guest-layout>
-    <h2 class="text-2xl font-bold text-gray-900">Quên mật khẩu</h2>
-    <p class="mt-1 mb-6 text-sm text-gray-500">Nhập email tài khoản, hệ thống sẽ gửi liên kết để bạn đặt mật khẩu mới. Liên kết có hiệu lực 60 phút.</p>
+    <h2 class="text-3xl font-bold">Quên mật khẩu</h2>
+    <p class="mb-7 mt-2 text-slate-500">Nhập email tài khoản, hệ thống gửi liên kết đặt mật khẩu mới có hiệu lực 60 phút.</p>
 
-    <x-auth-session-status class="mb-4 rounded-lg bg-accent-50 px-3 py-2" :status="session('status')" />
+    <x-auth-session-status class="mb-5" :status="session('status')" />
 
-    <form method="POST" action="{{ route('password.email') }}" class="space-y-5">
+    <form method="POST" action="{{ route('password.email') }}" class="space-y-5" data-busy="Đang gửi...">
         @csrf
         <div>
             <x-input-label for="email" :value="__('Email')" />
-            <x-text-input id="email" class="block mt-1 w-full" type="email" name="email" :value="old('email')" required autofocus maxlength="255" />
+            <x-text-input id="email" class="w-full py-2.5" type="email" name="email" :value="old('email')" required autofocus maxlength="255" />
             <x-input-error :messages="$errors->get('email')" class="mt-2" />
         </div>
-        <x-primary-button class="w-full">{{ __('Email Password Reset Link') }}</x-primary-button>
-        <div class="text-center">
-            <a href="{{ route('login') }}" class="text-sm font-medium text-brand-600 hover:text-brand-800">← Quay lại đăng nhập</a>
-        </div>
+        <x-primary-button class="w-full py-2.5">{{ __('Email Password Reset Link') }}</x-primary-button>
     </form>
+    <p class="mt-6 text-center text-sm text-slate-600">Không nhận được email? Nhờ quản trị viên cấp lại mật khẩu.<br><a href="{{ route('login') }}" class="link">Quay lại đăng nhập</a></p>
 </x-guest-layout>

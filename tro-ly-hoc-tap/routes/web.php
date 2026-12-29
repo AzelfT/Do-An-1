@@ -7,23 +7,16 @@ use App\Http\Controllers\AnalyticsController;
 use App\Http\Controllers\AnnouncementController;
 use App\Http\Controllers\BookmarkController;
 use App\Http\Controllers\ChatController;
+use App\Http\Controllers\CourseJoinController;
 use App\Http\Controllers\CourseMemberController;
 use App\Http\Controllers\DocumentController;
+use App\Http\Controllers\HomeController;
 use App\Http\Controllers\MaterialController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\QuizController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', fn () => auth()->check() ? redirect()->route('dashboard') : redirect()->route('login'));
-
-// Mỗi vai trò vào màn hình chính của mình
-Route::get('/dashboard', function () {
-    return match (auth()->user()->role) {
-        'admin' => redirect()->route('admin.courses.index'),
-        'lecturer' => redirect()->route('documents.index'),
-        default => redirect()->route('chat.index'),
-    };
-})->middleware(['auth', 'verified'])->name('dashboard');
 
 Route::middleware('auth')->group(function () {
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
@@ -32,11 +25,18 @@ Route::middleware('auth')->group(function () {
 });
 
 // Các chức năng chính chỉ dành cho tài khoản đã xác minh email
-Route::middleware(['auth', 'verified'])->group(function () {
+Route::middleware(['auth', 'verified', 'password.changed'])->group(function () {
+
+    // Trang tổng quan theo vai trò
+    Route::get('/dashboard', HomeController::class)->name('dashboard');
+
+    // Sinh viên tự vào lớp bằng mã tham gia (giới hạn số lần thử để không dò được mã)
+    Route::post('/join', [CourseJoinController::class, 'store'])->middleware(['role:student', 'throttle:10,1'])->name('courses.join');
 
     // Hỏi đáp
-    Route::get('/chat', [ChatController::class, 'index'])->name('chat.index');
-    Route::get('/chat/{conversation}', [ChatController::class, 'index'])->name('chat.show');
+    // Địa chỉ không được chứa chữ "chat": InfinityFree chặn (403) để ngăn phòng chat trực tiếp
+    Route::get('/hoi-dap', [ChatController::class, 'index'])->name('chat.index');
+    Route::get('/hoi-dap/{conversation}', [ChatController::class, 'index'])->name('chat.show');
     Route::post('/conversations', [ChatController::class, 'store'])->name('conversations.store');
     Route::patch('/conversations/{conversation}', [ChatController::class, 'rename'])->name('conversations.rename');
     Route::get('/conversations/{conversation}/export', [ChatController::class, 'export'])->name('conversations.export');
@@ -66,6 +66,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->middleware('throttle:15,1')->name('quizzes.generate');
     Route::get('/quizzes/{quiz}', [QuizController::class, 'show'])->name('quizzes.show');
     Route::post('/quizzes/{quiz}/submit', [QuizController::class, 'submit'])->name('quizzes.submit');
+    Route::post('/quizzes/{quiz}/retake', [QuizController::class, 'retake'])->name('quizzes.retake');
     Route::get('/quizzes/{quiz}/export', [QuizController::class, 'export'])->name('quizzes.export');
     Route::delete('/quizzes/{quiz}', [QuizController::class, 'destroy'])->name('quizzes.destroy');
 
@@ -81,12 +82,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::patch('/documents/{document}/toggle', [DocumentController::class, 'toggle'])->name('documents.toggle');
         Route::delete('/documents/{document}', [DocumentController::class, 'destroy'])->name('documents.destroy');
 
-        // Quản lý sinh viên trong môn (giảng viên tự thêm/nhập CSV/gỡ sinh viên)
+        // Sinh viên của lớp: thêm người đã có tài khoản, gỡ, và mã tham gia. Tạo tài khoản là việc của quản trị viên
         Route::get('/members/{course?}', [CourseMemberController::class, 'index'])->name('courses.members.index');
         Route::post('/courses/{course}/students', [CourseMemberController::class, 'add'])->name('courses.students.add');
-        Route::post('/courses/{course}/students/create', [CourseMemberController::class, 'createAndEnroll'])->name('courses.students.create');
-        Route::post('/courses/{course}/students/import', [CourseMemberController::class, 'importCsv'])->name('courses.students.import');
         Route::delete('/courses/{course}/students/{user}', [CourseMemberController::class, 'remove'])->name('courses.students.remove');
+        Route::post('/courses/{course}/join-code', [CourseJoinController::class, 'renew'])->name('courses.join-code.renew');
+        Route::delete('/courses/{course}/join-code', [CourseJoinController::class, 'close'])->name('courses.join-code.close');
 
         // Đăng/ghim/xóa thông báo môn học
         Route::post('/announcements', [AnnouncementController::class, 'store'])->name('announcements.store');
@@ -102,6 +103,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // Quản trị
     Route::middleware('role:admin')->prefix('admin')->name('admin.')->group(function () {
         Route::resource('users', UserController::class)->only(['index', 'store', 'update', 'destroy']);
+        Route::post('users/import', [UserController::class, 'import'])->name('users.import');
+        Route::post('users/{user}/reset-password', [UserController::class, 'resetPassword'])->name('users.reset-password');
         Route::resource('courses', CourseController::class)->only(['index', 'store', 'update', 'destroy']);
         Route::post('courses/{course}/members', [CourseController::class, 'addMember'])->name('courses.members.add');
         Route::delete('courses/{course}/members/{user}', [CourseController::class, 'removeMember'])->name('courses.members.remove');

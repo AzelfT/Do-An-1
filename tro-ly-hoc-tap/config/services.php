@@ -40,6 +40,8 @@ return [
         'url' => env('AI_SERVICE_URL', 'http://127.0.0.1:8001'),
         'key' => env('AI_INTERNAL_KEY'),
         'timeout' => env('AI_SERVICE_TIMEOUT', 300),
+        // Ai lưu và tìm đoạn tài liệu: service (AI Service nối thẳng CSDL) hoặc website (CSDL chỉ mở cho website, ví dụ InfinityFree)
+        'chunk_store' => env('CHUNK_STORE', 'service'),
         // Nơi giữ file gốc: disk (storage/app/private) hoặc database (máy chủ không giữ được file, ví dụ Vercel)
         'document_storage' => env('DOCUMENT_STORAGE', 'disk'),
         // Dung lượng tối đa mỗi file; Vercel chỉ nhận yêu cầu dưới 4,5 MB

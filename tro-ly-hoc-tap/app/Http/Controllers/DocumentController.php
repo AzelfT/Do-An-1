@@ -16,9 +16,7 @@ class DocumentController extends Controller
     /** Trang quản lý tài liệu: chọn môn, tìm kiếm, danh sách tài liệu và trạng thái. */
     public function index(Request $request, ?Course $course = null)
     {
-        $courses = $request->user()->isAdmin()
-            ? Course::orderBy('code')->get()
-            : $request->user()->courses()->wherePivot('role_in_course', 'lecturer')->orderBy('code')->get();
+        $courses = $request->user()->teachingCourses();
         $course ??= $courses->first();
         if ($course) {
             abort_unless($request->user()->teaches($course), 403);
@@ -78,7 +76,7 @@ class DocumentController extends Controller
                 $existing->update(['status' => 'pending', 'error_message' => null]);
                 IndexDocumentJob::dispatch($existing);
 
-                return redirect()->route('documents.index', $course)->with('status', 'Tài liệu đã tồn tại ở trạng thái lỗi — hệ thống đã tự động đưa vào hàng đợi xử lý lại.');
+                return redirect()->route('documents.index', $course)->with('status', 'Tài liệu này từng xử lý lỗi, hệ thống đang xử lý lại.');
             }
 
             return back()->withErrors(['file' => 'Tài liệu này đã có trong môn học. Hãy xóa bản cũ hoặc bấm "Xử lý lại".']);
@@ -103,7 +101,12 @@ class DocumentController extends Controller
 
         IndexDocumentJob::dispatch($document);
 
-        return redirect()->route('documents.index', $course)->with('status', 'Đã tải lên, tài liệu đang được xử lý.');
+        // Không có hàng đợi (mo-app.bat, hosting) thì tới đây đã xử lý xong; lỗi thì bảng tài liệu hiện lý do
+        return redirect()->route('documents.index', $course)->with('status', match ($document->refresh()->status) {
+            'ready' => 'Đã tải lên, sinh viên hỏi được ngay.',
+            'failed' => 'Đã tải lên nhưng chưa xử lý được, xem lý do ở bảng bên dưới.',
+            default => 'Đã tải lên, tài liệu đang được xử lý.',
+        });
     }
 
     /** Ẩn/hiện tài liệu tạm thời mà không cần xóa khỏi hệ thống. */
@@ -148,8 +151,11 @@ class DocumentController extends Controller
     public function reindex(Request $request, Document $document)
     {
         abort_unless($request->user()->teaches($document->course), 403);
+        if ($document->isBusy()) {
+            return back()->withErrors(['file' => 'Tài liệu đang được xử lý, hãy đợi xong rồi thử lại.']);
+        }
         // Đoạn cũ vẫn dùng được cho tới khi AI Service tạo xong đoạn mới
-        $document->update(['status' => 'pending', 'error_message' => null]);
+        $document->update(['status' => 'pending', 'error_message' => null, 'summary' => null]);
         IndexDocumentJob::dispatch($document);
 
         return back()->with('status', 'Đã đưa tài liệu vào hàng đợi xử lý lại.');
@@ -164,7 +170,8 @@ class DocumentController extends Controller
         } catch (Throwable $e) {
             report($e);
             if (! $request->boolean('force')) {
-                return back()->withErrors(['file' => 'Không xóa được vector vì AI Service chưa chạy. Bạn có thể bật AI Service rồi thử lại.']);
+                return back()->withErrors(['file' => 'Chưa xóa được vì AI Service chưa chạy nên không dọn được dữ liệu tìm kiếm. Hãy bật AI Service rồi xóa lại.'])
+                    ->with('forceDelete', route('documents.destroy', $document));
             }
             $warning = 'Đã xóa tài liệu trong CSDL nhưng AI Service chưa chạy nên vector cũ cần dọn sau.';
         }

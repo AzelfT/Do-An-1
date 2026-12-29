@@ -21,6 +21,8 @@ GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
 # Model dự phòng, dùng khi model chính lỗi (404/503/quá thời gian) trước khi trả chữ nào
 GEMINI_FALLBACK_MODELS = [m.strip() for m in os.getenv("GEMINI_FALLBACK_MODELS", "gemini-3.6-flash").split(",") if m.strip()]
 GEMINI_TIMEOUT_MS = int(os.getenv("GEMINI_TIMEOUT_MS", "45000"))
+# Còn model dự phòng thì chỉ chờ model đang gọi chừng này: có lúc Gemini treo tới hết giờ rồi mới báo lỗi
+GEMINI_FALLBACK_AFTER_MS = int(os.getenv("GEMINI_FALLBACK_AFTER_MS", "20000"))
 
 
 def _db() -> dict:
@@ -59,7 +61,8 @@ MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "50"))
 CHUNK_SIZE = int(os.getenv("CHUNK_SIZE", "350"))
 CHUNK_OVERLAP = int(os.getenv("CHUNK_OVERLAP", "60"))
 
-# Nơi lưu vector: chroma (thư mục cục bộ) hoặc mysql (bảng chunk_vectors, dùng khi máy chủ không giữ được file)
+# Nơi lưu vector: chroma (thư mục cục bộ), mysql (bảng chunk_vectors, dùng khi máy chủ không giữ được file)
+# hoặc none: service không nối CSDL, website tự lưu, tự tìm rồi gửi kèm các đoạn (CSDL chỉ mở cho website, ví dụ InfinityFree)
 VECTOR_STORE = os.getenv("VECTOR_STORE", "chroma").strip().lower()
 EMBED_DIM = int(os.getenv("EMBED_DIM", "768"))  # số chiều khi dùng embedding của Gemini
 CHROMA_DIR = str((BASE_DIR / os.getenv("CHROMA_DIR", "./chroma_data")).resolve())

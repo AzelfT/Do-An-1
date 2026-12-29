@@ -35,13 +35,11 @@ class Setting extends Model
     /** Đọc toàn bộ cấu hình trong một truy vấn duy nhất. */
     public static function allCached(): array
     {
-        return Cache::rememberForever(self::CACHE_KEY, function () {
-            try {
-                return static::pluck('value', 'key')->all();
-            } catch (\Throwable) {
-                return [];
-            }
-        });
+        try {
+            return Cache::rememberForever(self::CACHE_KEY, fn () => static::pluck('value', 'key')->all());
+        } catch (\Throwable) {
+            return []; // CSDL lỗi thì tạm dùng mặc định, không ghi kết quả rỗng vào cache
+        }
     }
 
     public static function get(string $key): string

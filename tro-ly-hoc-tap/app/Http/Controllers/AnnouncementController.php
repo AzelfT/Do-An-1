@@ -25,13 +25,9 @@ class AnnouncementController extends Controller
             ->paginate(12)
             ->withQueryString();
 
-        $teachableCourses = $user->isAdmin()
-            ? $courses
-            : $user->courses()->wherePivot('role_in_course', 'lecturer')->orderBy('code')->get();
-
         return view('announcements.index', [
             'courses' => $courses,
-            'teachableCourses' => $teachableCourses,
+            'teachableCourses' => $user->isStudent() ? collect() : $user->teachingCourses(),
             'courseId' => $courseId,
             'announcements' => $announcements,
         ]);

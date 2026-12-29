@@ -48,12 +48,9 @@ class DailyUsage extends Model
 
         return DB::transaction(function () use ($user, $limit) {
             $day = today()->toDateString();
+            // Tạo sẵn dòng của hôm nay: hai yêu cầu đầu ngày gửi cùng lúc không đụng khóa duy nhất
+            static::insertOrIgnore(['user_id' => $user->id, 'day' => $day, 'questions' => 0]);
             $row = static::where('user_id', $user->id)->where('day', $day)->lockForUpdate()->first();
-            if (! $row) {
-                static::create(['user_id' => $user->id, 'day' => $day, 'questions' => 1]);
-
-                return true;
-            }
             if ((int) $row->questions >= $limit) {
                 return false;
             }

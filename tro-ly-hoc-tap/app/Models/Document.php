@@ -18,6 +18,12 @@ class Document extends Model
         'file_size' => 'integer',
     ];
 
+    /** Đang xử lý thật sự; quá 20 phút không đổi trạng thái thì coi như bị ngắt giữa chừng và cho xử lý lại. */
+    public function isBusy(): bool
+    {
+        return in_array($this->status, ['pending', 'processing'], true) && $this->updated_at?->gt(now()->subMinutes(20));
+    }
+
     public function course(): BelongsTo
     {
         return $this->belongsTo(Course::class);

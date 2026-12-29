@@ -8,21 +8,24 @@ use App\Models\User;
 use Illuminate\Database\Seeder;
 
 /**
- * Bổ sung thêm 3 giảng viên, 8 sinh viên (có MSSV), 2 môn học và thông báo mẫu.
+ * Bổ sung thêm 3 giảng viên, 7 sinh viên (có MSSV), 3 môn học và thông báo mẫu.
  * An toàn khi chạy lặp nhiều lần (dùng firstOrCreate / syncWithoutDetaching).
  * Chạy riêng: php artisan db:seed --class=DemoAccountsSeeder
+ * Trên máy chủ thật (app:install) dùng mật khẩu riêng, mã lớp ngẫu nhiên và không tạo thông báo mẫu.
  */
 class DemoAccountsSeeder extends Seeder
 {
-    public function run(): void
+    public function run(string $password = 'password'): void
     {
+        $public = app()->isProduction();
+
         // Cập nhật MSSV cho tài khoản sinh viên mẫu mặc định nếu chưa có
         $defaultStudent = User::where('email', 'sinhvien@tlht.test')->first();
         if ($defaultStudent && ! $defaultStudent->student_code) {
             $defaultStudent->update(['student_code' => '22004001']);
         }
 
-        // Thêm 3 giảng viên (mật khẩu chung: password)
+        // Thêm 3 giảng viên
         $lecturersData = [
             ['name' => 'TS. Nguyễn Minh Tuấn', 'email' => 'gv.csdl@tlht.test'],
             ['name' => 'ThS. Trần Thị Lan Anh', 'email' => 'gv.mmt@tlht.test'],
@@ -32,7 +35,7 @@ class DemoAccountsSeeder extends Seeder
         foreach ($lecturersData as $data) {
             $u = User::firstOrCreate(
                 ['email' => $data['email']],
-                ['name' => $data['name'], 'password' => 'password', 'role' => 'lecturer']
+                ['name' => $data['name'], 'password' => $password, 'role' => 'lecturer']
             );
             if (! $u->hasVerifiedEmail()) {
                 $u->markEmailAsVerified();
@@ -40,7 +43,7 @@ class DemoAccountsSeeder extends Seeder
             $lecturers[$data['email']] = $u;
         }
 
-        // Thêm 8 sinh viên kèm mã số sinh viên (MSSV)
+        // Thêm 7 sinh viên kèm mã số sinh viên (MSSV)
         $studentsData = [
             ['student_code' => '22004002', 'name' => 'Nguyễn Văn An', 'email' => 'sv22004002@tlht.test'],
             ['student_code' => '22004003', 'name' => 'Trần Thị Bích Ngọc', 'email' => 'sv22004003@tlht.test'],
@@ -49,7 +52,6 @@ class DemoAccountsSeeder extends Seeder
             ['student_code' => '22004006', 'name' => 'Võ Quốc Huy', 'email' => 'sv22004006@tlht.test'],
             ['student_code' => '22004007', 'name' => 'Đặng Ngọc Hân', 'email' => 'sv22004007@tlht.test'],
             ['student_code' => '22004008', 'name' => 'Huỳnh Tấn Phát', 'email' => 'sv22004008@tlht.test'],
-            ['student_code' => '22004009', 'name' => 'Bùi Thị Mỹ Linh', 'email' => 'sv22004009@tlht.test'],
         ];
         $students = [];
         foreach ($studentsData as $data) {
@@ -58,7 +60,7 @@ class DemoAccountsSeeder extends Seeder
                 [
                     'name' => $data['name'],
                     'student_code' => $data['student_code'],
-                    'password' => 'password',
+                    'password' => $password,
                     'role' => 'student',
                 ]
             );
@@ -71,18 +73,19 @@ class DemoAccountsSeeder extends Seeder
             $students[] = $u;
         }
 
-        // Các môn học mẫu
+        // Các môn học mẫu; mã lớp dễ nhớ chỉ dùng khi chạy trên máy, vì ai có mã đều đăng ký được
+        $code = fn (string $c) => $public ? [] : ['join_code' => $c];
         $ctdl = Course::firstOrCreate(
             ['code' => 'CTDL'],
-            ['name' => 'Cấu trúc dữ liệu và giải thuật', 'description' => 'Môn học thử nghiệm cho trợ lý học tập ảo.']
+            $code('CTDL2026') + ['name' => 'Cấu trúc dữ liệu và giải thuật', 'description' => 'Môn học thử nghiệm cho trợ lý học tập ảo.']
         );
         $csdl = Course::firstOrCreate(
             ['code' => 'CSDL'],
-            ['name' => 'Cơ sở dữ liệu', 'description' => 'Thiết kế lược đồ quan hệ, SQL và chuẩn hóa dữ liệu.']
+            $code('CSDL2026') + ['name' => 'Cơ sở dữ liệu', 'description' => 'Thiết kế lược đồ quan hệ, SQL và chuẩn hóa dữ liệu.']
         );
         $mmt = Course::firstOrCreate(
             ['code' => 'MMT'],
-            ['name' => 'Mạng máy tính', 'description' => 'Mô hình OSI, TCP/IP, định tuyến và giao thức mạng.']
+            $code('MMT2026') + ['name' => 'Mạng máy tính', 'description' => 'Mô hình OSI, TCP/IP, định tuyến và giao thức mạng.']
         );
 
         // Phân công giảng viên (admin quản lý toàn hệ thống)
@@ -110,7 +113,7 @@ class DemoAccountsSeeder extends Seeder
         }
 
         // Thông báo mẫu để sinh viên thấy ngay khi đăng nhập
-        if (CourseAnnouncement::count() === 0) {
+        if (! $public && CourseAnnouncement::count() === 0) {
             CourseAnnouncement::create([
                 'course_id' => $ctdl->id,
                 'user_id' => $ctdlLecturer?->id,

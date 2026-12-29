@@ -98,6 +98,16 @@ def _models() -> list[str]:
     return [config.GEMINI_MODEL] + [m for m in config.GEMINI_FALLBACK_MODELS if m != config.GEMINI_MODEL]
 
 
+def _call_config(cfg, has_fallback: bool):
+    """Còn model dự phòng thì chờ ngắn; model cuối cùng được dùng hết GEMINI_TIMEOUT_MS."""
+    from google.genai import types
+
+    if not has_fallback:
+        return cfg
+    wait = min(config.GEMINI_FALLBACK_AFTER_MS, config.GEMINI_TIMEOUT_MS)
+    return cfg.model_copy(update={"http_options": types.HttpOptions(timeout=wait)})
+
+
 def _generate_text(prompt: str, temperature: float = 0.3, json_mode: bool = False) -> str:
     """Gọi Gemini có chuyển model dự phòng tự động."""
     from google.genai import types
@@ -109,7 +119,8 @@ def _generate_text(prompt: str, temperature: float = 0.3, json_mode: bool = Fals
     models = _models()
     for i, model in enumerate(models):
         try:
-            return llm().models.generate_content(model=model, contents=prompt, config=cfg).text or ""
+            return llm().models.generate_content(
+                model=model, contents=prompt, config=_call_config(cfg, i < len(models) - 1)).text or ""
         except Exception as e:
             logger.warning("Gemini model %s thất bại: %s", model, e)
             if i == len(models) - 1:
@@ -237,7 +248,8 @@ def stream_answer(system: str, user: str, temperature: float):
     for i, model in enumerate(models):
         started = False
         try:
-            for part in llm().models.generate_content_stream(model=model, contents=user, config=cfg):
+            for part in llm().models.generate_content_stream(
+                    model=model, contents=user, config=_call_config(cfg, i < len(models) - 1)):
                 usage = getattr(part, "usage_metadata", None)
                 if part.text:
                     started = True
@@ -251,10 +263,12 @@ def stream_answer(system: str, user: str, temperature: float):
 
 
 # ---------- câu hỏi ôn tập ----------
-def suggest_questions(course: str, chunk_ids: list[int], asked: str) -> list[str]:
+def suggest_questions(course: str, chunk_ids: list[int], asked: str, chunks: list[dict] | None = None) -> list[str]:
     """Sinh 3 câu hỏi ôn tập từ chính các đoạn vừa dùng để trả lời (FR13)."""
-    rows = db.get_chunks(chunk_ids)
-    context = "\n\n".join(rows[i]["content"] for i in chunk_ids if i in rows)
+    if chunks is None:
+        rows = db.get_chunks(chunk_ids)
+        chunks = [rows[i] for i in chunk_ids if i in rows]
+    context = "\n\n".join(c["content"] for c in chunks)
     if not context:
         return []
     prompt = (
@@ -323,13 +337,16 @@ def parse_quiz(text: str, chunks: list[dict], max_items: int = 15) -> list[dict]
 
 
 def generate_quiz(course: str, course_id: int, num_questions: int = 5, difficulty: str = "medium",
-                  document_ids: list[int] | None = None, topic: str = "") -> list[dict]:
-    """Sinh bộ câu hỏi trắc nghiệm 4 lựa chọn bám sát tài liệu môn học."""
-    if topic.strip():
+                  document_ids: list[int] | None = None, topic: str = "", chunks: list[dict] | None = None) -> list[dict]:
+    """Sinh bộ câu hỏi trắc nghiệm 4 lựa chọn bám sát tài liệu môn học (website gửi sẵn chunks thì không đọc CSDL)."""
+    if chunks is not None:
+        pass
+    elif topic.strip():
         chunks = retrieve(course_id, topic.strip(), top_k=20, top_n=10)
         if document_ids:
             filtered = [c for c in chunks if c.get("document_id") in set(document_ids)]
-            chunks = filtered or chunks
+            # Tài liệu đã chọn không có đoạn khớp chủ đề thì vẫn chỉ ra đề trong tài liệu đó
+            chunks = filtered or db.get_course_chunks(course_id, document_ids=document_ids, limit=18)
     else:
         chunks = db.get_course_chunks(course_id, document_ids=document_ids, limit=18)
     if not chunks:
@@ -362,9 +379,10 @@ def generate_quiz(course: str, course_id: int, num_questions: int = 5, difficult
 
 
 # ---------- tóm tắt tài liệu ----------
-def summarize_document(course: str, document_id: int, doc_name: str) -> str:
+def summarize_document(course: str, document_id: int, doc_name: str, chunks: list[dict] | None = None) -> str:
     """Tóm tắt cấu trúc tài liệu bằng tiếng Việt dạng Markdown để sinh viên ôn tập nhanh."""
-    chunks = db.get_document_chunks(document_id, limit=25)
+    if chunks is None:
+        chunks = db.get_document_chunks(document_id, limit=25)
     if not chunks:
         raise ValueError("Tài liệu chưa có nội dung đã lập chỉ mục để tóm tắt.")
     context = "\n\n".join(

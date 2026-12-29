@@ -20,16 +20,21 @@ class QuizController extends Controller
     {
         $user = $request->user();
         $courses = $user->visibleCourses();
-        $selectedCourseId = $request->integer('course_id') ?: ($courses->first()?->id);
+        // Chưa chọn môn thì lấy môn đầu tiên đã có tài liệu, vì môn trống không ra đề được
+        $selectedCourseId = $request->integer('course_id')
+            ?: ($courses->loadCount(['documents as ready_docs_count' => fn ($q) => $q->where('status', 'ready')->where('is_active', true)])
+                ->sortByDesc(fn ($c) => $c->ready_docs_count > 0)->first()?->id);
         $selectedCourse = $selectedCourseId ? $courses->firstWhere('id', $selectedCourseId) : null;
 
         $documents = $selectedCourse
             ? $selectedCourse->documents()->where('status', 'ready')->where('is_active', true)->orderBy('original_name')->get()
             : collect();
 
-        $attempts = ($user->isAdmin() || $user->isLecturer()) && $request->boolean('all')
+        $showingAll = ! $user->isStudent() && $request->boolean('all');
+        $attempts = $showingAll
             ? QuizAttempt::with(['course:id,code,name', 'user:id,name,student_code', 'document:id,original_name'])
                 ->whereIn('course_id', $courses->modelKeys())
+                ->whereHas('user', fn ($q) => $q->where('role', 'student'))
                 ->latest()->paginate(15)->withQueryString()
             : $user->quizAttempts()
                 ->with(['course:id,code,name', 'document:id,original_name'])
@@ -40,7 +45,7 @@ class QuizController extends Controller
             'selectedCourse' => $selectedCourse,
             'documents' => $documents,
             'attempts' => $attempts,
-            'showingAll' => ($user->isAdmin() || $user->isLecturer()) && $request->boolean('all'),
+            'showingAll' => $showingAll,
         ]);
     }
 
@@ -109,6 +114,19 @@ class QuizController extends Controller
         return redirect()->route('quizzes.show', $attempt)->with('status', 'Đã tạo bộ câu hỏi trắc nghiệm từ tài liệu môn học.');
     }
 
+    /** Làm lại đúng bộ câu hỏi cũ: tạo lượt làm mới, không tốn lượt AI, điểm lần trước vẫn giữ. */
+    public function retake(Request $request, QuizAttempt $quiz)
+    {
+        abort_unless($quiz->user_id === $request->user()->id && $request->user()->canAccessCourse($quiz->course), 403);
+        if (! $quiz->isCompleted()) {
+            return redirect()->route('quizzes.show', $quiz);
+        }
+        $again = $quiz->replicate(['score', 'answers_json', 'completed_at']);
+        $again->save();
+
+        return redirect()->route('quizzes.show', $again);
+    }
+
     public function show(Request $request, QuizAttempt $quiz)
     {
         $user = $request->user();
@@ -125,13 +143,18 @@ class QuizController extends Controller
             return redirect()->route('quizzes.show', $quiz);
         }
 
+        abort_unless($request->user()->canAccessCourse($quiz->course), 403, 'Bạn không còn trong lớp này nên không nộp bài được.');
+
         $questions = $quiz->questions_json ?? [];
-        $submitted = (array) $request->input('answers', []);
+        $submitted = $request->validate([
+            'answers' => 'nullable|array',
+            'answers.*' => 'nullable|integer|between:0,3',
+        ])['answers'] ?? [];
         $answers = [];
         $score = 0;
 
         foreach ($questions as $i => $q) {
-            $chosen = isset($submitted[$i]) && $submitted[$i] !== '' ? (int) $submitted[$i] : null;
+            $chosen = isset($submitted[$i]) ? (int) $submitted[$i] : null;
             $answers[$i] = $chosen;
             if ($chosen !== null && $chosen === (int) ($q['correct_index'] ?? -1)) {
                 $score++;
@@ -191,7 +214,8 @@ class QuizController extends Controller
 
     public function destroy(Request $request, QuizAttempt $quiz)
     {
-        abort_unless($quiz->user_id === $request->user()->id || $request->user()->teaches($quiz->course), 403);
+        // Bài làm là của sinh viên: giảng viên chỉ xem, không xóa hộ
+        abort_unless($quiz->user_id === $request->user()->id || $request->user()->isAdmin(), 403);
         $quiz->delete();
 
         return redirect()->route('quizzes.index')->with('status', 'Đã xóa bộ câu hỏi trắc nghiệm.');

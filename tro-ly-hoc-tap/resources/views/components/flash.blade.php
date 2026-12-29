@@ -1,16 +1,23 @@
 @if (session('status'))
-    <div class="mb-5 flex items-center gap-2 rounded-xl border border-accent-200 bg-accent-50 px-4 py-3 text-sm text-accent-700">
-        <svg class="h-5 w-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="m5 13 4 4L19 7"/></svg>
-        {{ session('status') }}
+    <div role="status" class="mb-6 flex items-start gap-3 rounded-lg border border-accent-200 bg-accent-50 px-4 py-3 text-sm text-accent-700">
+        <x-icon name="check" /> <span>{{ session('status') }}</span>
     </div>
 @endif
 @if ($errors->any())
-    <div class="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-        <div class="mb-1 font-semibold">Vui lòng kiểm tra lại:</div>
-        <ul class="list-disc ps-5">
+    <div role="alert" class="mb-6 flex items-start gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+        <x-icon name="alert" />
+        <div class="min-w-0 flex-1 space-y-1">
             @foreach ($errors->all() as $error)
-                <li>{{ $error }}</li>
+                <p class="break-words">{{ $error }}</p>
             @endforeach
-        </ul>
+            @if (session('forceDelete'))
+                <form method="POST" action="{{ session('forceDelete') }}" class="pt-1"
+                      data-confirm="Xóa ngay cả khi AI Service chưa chạy? Dữ liệu tìm kiếm cũ sẽ còn sót lại trong kho vector." data-confirm-ok="Vẫn xóa">
+                    @csrf @method('DELETE')
+                    <input type="hidden" name="force" value="1">
+                    <button class="font-semibold underline underline-offset-4">Vẫn xóa mà không cần AI Service</button>
+                </form>
+            @endif
+        </div>
     </div>
 @endif

@@ -16,7 +16,7 @@ class DatabaseSeeder extends Seeder
      * Dữ liệu mẫu để chạy thử trên Laragon hoặc mo-app.bat.
      * Tài khoản mặc định (mật khẩu chung: password):
      *   admin@tlht.test (quản trị) · giangvien@tlht.test (giảng viên) · sinhvien@tlht.test (sinh viên, MSSV: 22004001)
-     * Cùng 3 giảng viên và 8 sinh viên bổ sung từ DemoAccountsSeeder.
+     * Cùng 3 giảng viên và 7 sinh viên bổ sung từ DemoAccountsSeeder.
      */
     public function run(): void
     {
@@ -35,7 +35,7 @@ class DatabaseSeeder extends Seeder
 
         $ctdl = Course::firstOrCreate(
             ['code' => 'CTDL'],
-            ['name' => 'Cấu trúc dữ liệu và giải thuật', 'description' => 'Môn học thử nghiệm cho trợ lý học tập ảo.']
+            ['join_code' => 'CTDL2026', 'name' => 'Cấu trúc dữ liệu và giải thuật', 'description' => 'Môn học thử nghiệm cho trợ lý học tập ảo.']
         );
         $ctdl->users()->syncWithoutDetaching([$lecturer->id => ['role_in_course' => 'lecturer']]);
         $ctdl->users()->syncWithoutDetaching([$student->id => ['role_in_course' => 'student']]);

@@ -12,12 +12,11 @@ use App\Models\User;
 use App\Services\AiServiceClient;
 use GuzzleHttp\Psr7\Utils;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Mockery\MockInterface;
 use Tests\TestCase;
 
-/** Kiểm thử các tính năng mới: MSSV, giảng viên thêm SV/CSV, học liệu, trắc nghiệm, sổ tay, thông báo, xuất CSV & hoàn lượt. */
+/** Kiểm thử các tính năng mới: học liệu, trắc nghiệm, sổ tay, thông báo, xuất CSV & hoàn lượt. */
 class NewFeaturesTest extends TestCase
 {
     use RefreshDatabase;
@@ -45,50 +44,6 @@ class NewFeaturesTest extends TestCase
             'file_size' => 128, 'file_hash' => str_repeat('b', 64),
             'status' => 'ready', 'is_active' => true, 'num_chunks' => 2,
         ]);
-    }
-
-    public function test_student_can_register_with_student_code(): void
-    {
-        $this->post('/register', [
-            'name' => 'Nguyễn Văn B',
-            'student_code' => '22009999',
-            'email' => 'b@vlute.edu.vn',
-            'password' => 'matkhau123',
-            'password_confirmation' => 'matkhau123',
-        ])->assertRedirect(route('dashboard', absolute: false));
-
-        $this->assertDatabaseHas('users', ['email' => 'b@vlute.edu.vn', 'student_code' => '22009999']);
-    }
-
-    public function test_lecturer_can_enroll_create_and_import_students_in_own_course(): void
-    {
-        $existing = User::factory()->create(['role' => 'student', 'student_code' => '22004002']);
-        $otherCourse = Course::create(['code' => 'CSDL', 'name' => 'Cơ sở dữ liệu']);
-
-        // Giảng viên không được quản lý môn khác
-        $this->actingAs($this->lecturer)->get("/members/{$otherCourse->id}")->assertForbidden();
-
-        // Thêm SV có sẵn bằng MSSV
-        $this->actingAs($this->lecturer)->post("/courses/{$this->course->id}/students", ['identifier' => '22004002'])
-            ->assertSessionHasNoErrors();
-        $this->assertTrue($this->course->users()->whereKey($existing->id)->exists());
-
-        // Tạo nhanh SV mới và thêm vào môn
-        $this->actingAs($this->lecturer)->post("/courses/{$this->course->id}/students/create", [
-            'student_code' => '22004003', 'name' => 'Lê Thị C', 'email' => 'c@tlht.test',
-        ])->assertSessionHasNoErrors();
-        $this->assertDatabaseHas('users', ['student_code' => '22004003', 'role' => 'student']);
-
-        // Import CSV
-        $csv = UploadedFile::fake()->createWithContent('sv.csv', "mssv,ho_ten,email\n22004004,Trần Văn D,d@tlht.test\n");
-        $this->actingAs($this->lecturer)->post("/courses/{$this->course->id}/students/import", ['csv' => $csv])
-            ->assertSessionHasNoErrors();
-        $this->assertDatabaseHas('users', ['student_code' => '22004004', 'email' => 'd@tlht.test']);
-
-        // Gỡ SV khỏi môn
-        $this->actingAs($this->lecturer)->delete("/courses/{$this->course->id}/students/{$existing->id}")
-            ->assertSessionHasNoErrors();
-        $this->assertFalse($this->course->users()->whereKey($existing->id)->exists());
     }
 
     public function test_student_can_browse_materials_download_and_summarize(): void
@@ -132,6 +87,16 @@ class NewFeaturesTest extends TestCase
             ->assertRedirect("/quizzes/{$quiz->id}");
         $this->assertSame(1, $quiz->fresh()->score);
         $this->assertSame(50.0, $quiz->fresh()->percentage());
+
+        // Làm lại đúng đề cũ: lượt mới, không gọi AI, điểm lần trước vẫn giữ
+        $this->actingAs($this->student)->post("/quizzes/{$quiz->id}/retake")->assertRedirect();
+        $again = QuizAttempt::latest('id')->first();
+        $this->assertSame([2, false, $questions], [QuizAttempt::count(), $again->isCompleted(), $again->questions_json]);
+        $this->assertSame(1, $quiz->fresh()->score);
+
+        // Bài làm là của sinh viên, giảng viên chỉ xem
+        $this->actingAs($this->lecturer)->get("/quizzes/{$quiz->id}")->assertOk();
+        $this->actingAs($this->lecturer)->delete("/quizzes/{$quiz->id}")->assertForbidden();
 
         $this->actingAs($this->student)->get("/quizzes/{$quiz->id}/export")
             ->assertOk()->assertHeader('Content-Type', 'text/markdown; charset=UTF-8');

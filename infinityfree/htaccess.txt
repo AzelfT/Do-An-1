@@ -1,0 +1,13 @@
+# Tệp .htaccess đặt ở thư mục htdocs của InfinityFree (deploy-infinityfree.ps1 tự tải lên).
+# Thư mục gốc web của hosting luôn là htdocs nên mọi yêu cầu phải được chuyển vào public:
+# /.env, /storage/logs/laravel.log... trở thành /public/.env, không tồn tại, người ngoài nhận trang 404.
+Options -Indexes
+RewriteEngine On
+#HTTPS#RewriteCond %{HTTP:X-Forwarded-Proto} !https
+#HTTPS#RewriteCond %{HTTPS} off
+#HTTPS#RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+RewriteRule (.*) /public/$1 [L]
+
+<FilesMatch "^\.env">
+    Require all denied
+</FilesMatch>

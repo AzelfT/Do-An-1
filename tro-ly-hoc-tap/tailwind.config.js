@@ -5,16 +5,17 @@ import typography from '@tailwindcss/typography';
 /** @type {import('tailwindcss').Config} */
 export default {
     content: [
-        './vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php',
-        './storage/framework/views/*.php',
         './resources/views/**/*.blade.php',
         './resources/js/**/*.js',
+        './app/Models/Course.php',
     ],
 
     theme: {
         extend: {
             fontFamily: {
                 sans: ['"Be Vietnam Pro"', ...defaultTheme.fontFamily.sans],
+                // Chữ viết tay, chỉ dùng trên nhãn vở
+                hand: ['"Playpen Sans"', '"Be Vietnam Pro"', 'cursive'],
             },
             // Màu theo logo VLUTE: xanh dương đậm (chữ ĐH CN) và xanh lá (nền logo)
             colors: {
@@ -26,6 +27,9 @@ export default {
                     50: '#ecfaf0', 100: '#d0f2da', 200: '#a3e4b6', 300: '#6fd18c', 400: '#45bd67',
                     500: '#2ea84f', 600: '#228a40', 700: '#1c6e35',
                 },
+                // Bút dạ quang, chỉ dùng cho phần trích từ tài liệu
+                marker: { DEFAULT: '#ffe873', soft: '#fff6c7', ink: '#6b5600' },
+                paper: '#f6f8fc',
             },
         },
     },

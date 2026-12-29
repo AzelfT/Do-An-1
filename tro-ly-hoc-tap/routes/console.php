@@ -1,7 +1,7 @@
 <?php
 
-use App\Models\Course;
 use App\Models\User;
+use Database\Seeders\DemoAccountsSeeder;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Mail;
@@ -34,22 +34,12 @@ Artisan::command('mail:test {to}', function (string $to) {
 
 /*
  * Cài đặt trên máy chủ: chạy migration rồi tạo tài khoản quản trị viên từ biến môi trường ADMIN_EMAIL, ADMIN_PASSWORD.
- * Có DEMO_PASSWORD thì tạo thêm môn CTDL với một giảng viên và một sinh viên mẫu. Chạy lại nhiều lần không tạo trùng.
+ * Có DEMO_PASSWORD thì tạo thêm 3 môn, 3 giảng viên và 7 sinh viên mẫu dùng mật khẩu đó. Chạy lại nhiều lần không tạo trùng.
  */
 Artisan::command('app:install', function () {
     if ($this->call('migrate', ['--force' => true]) !== 0) {
         return 1;
     }
-    $create = function (string $email, string $name, string $role, string $password) {
-        $user = User::firstOrNew(['email' => strtolower($email)]);
-        if (! $user->exists) {
-            $user->fill(['name' => $name, 'role' => $role, 'password' => $password])->save();
-            $user->markEmailAsVerified();
-            $this->info("Đã tạo tài khoản {$role}: {$user->email}");
-        }
-
-        return $user;
-    };
 
     if (! User::where('role', 'admin')->exists()) {
         [$email, $password] = [(string) env('ADMIN_EMAIL'), (string) env('ADMIN_PASSWORD')];
@@ -58,14 +48,15 @@ Artisan::command('app:install', function () {
 
             return 1;
         }
-        $create($email, 'Quản trị viên', 'admin', $password);
+        User::create(['name' => 'Quản trị viên', 'email' => strtolower($email), 'role' => 'admin', 'password' => $password])->markEmailAsVerified();
+        $this->info("Đã tạo tài khoản quản trị viên: {$email}");
     }
 
     $demo = (string) env('DEMO_PASSWORD');
-    if (strlen($demo) >= 8 && Course::count() === 0) {
-        $course = Course::create(['code' => 'CTDL', 'name' => 'Cấu trúc dữ liệu và giải thuật', 'description' => 'Môn học thử nghiệm.']);
-        $course->users()->attach($create('giangvien@tlht.test', 'Giảng viên mẫu', 'lecturer', $demo), ['role_in_course' => 'lecturer']);
-        $course->users()->attach($create('sinhvien@tlht.test', 'Sinh viên mẫu', 'student', $demo), ['role_in_course' => 'student']);
+    if (strlen($demo) >= 8) {
+        $before = User::count();
+        app(DemoAccountsSeeder::class)->run($demo);
+        $this->info('Đã tạo '.(User::count() - $before).' tài khoản giảng viên và sinh viên mẫu');
     }
 
     return 0;

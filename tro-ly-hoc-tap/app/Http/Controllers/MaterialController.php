@@ -8,6 +8,7 @@ use App\Models\Document;
 use App\Models\Setting;
 use App\Services\AiServiceClient;
 use Illuminate\Http\Request;
+use RuntimeException;
 use Throwable;
 
 /** Kho tài liệu học tập & tóm tắt AI cho sinh viên, giảng viên, quản trị viên. */
@@ -17,7 +18,9 @@ class MaterialController extends Controller
     {
         $user = $request->user();
         $courses = $user->visibleCourses();
-        $course ??= $courses->first();
+        // Chưa chọn môn thì mở môn đầu tiên đã có tài liệu, giống trang Trắc nghiệm
+        $course ??= $courses->loadCount(['documents as ready_docs_count' => fn ($q) => $q->where('status', 'ready')->where('is_active', true)])
+            ->sortByDesc(fn ($c) => $c->ready_docs_count > 0)->first();
         if ($course) {
             abort_unless($user->canAccessCourse($course), 403);
         }
@@ -64,6 +67,9 @@ class MaterialController extends Controller
 
         try {
             $summary = $ai->summarize($document->course->name, $document->id, $document->original_name);
+            if (trim($summary) === '') {
+                throw new RuntimeException('Gemini không trả về nội dung tóm tắt, hãy thử lại.');
+            }
             $document->update(['summary' => $summary]);
         } catch (Throwable $e) {
             DailyUsage::refund($user);

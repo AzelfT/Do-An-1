@@ -1,51 +1,33 @@
+{{-- Khung trang sau đăng nhập. <x-app-layout full> cho trang chiếm trọn chiều cao màn hình (Hỏi đáp) --}}
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
+<html lang="vi">
     <head>
-        <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
-        <meta name="csrf-token" content="{{ csrf_token() }}">
-
-        <title>{{ isset($title) ? $title.' · ' : '' }}Trợ lý học tập ảo · VLUTE</title>
-        <link rel="icon" type="image/png" href="{{ asset('images/logo-vlute.png') }}">
-
-        <link rel="preconnect" href="https://fonts.bunny.net">
-        <link href="https://fonts.bunny.net/css?family=be-vietnam-pro:400,500,600,700&display=swap" rel="stylesheet" />
-
-        @vite(['resources/css/app.css', 'resources/js/app.js'])
+        @include('layouts.head')
     </head>
-    <body class="font-sans antialiased text-gray-800">
-        <div class="min-h-screen flex flex-col bg-slate-50">
-            {{-- Dải thông tin trường --}}
-            <div class="bg-brand-800 text-brand-100 text-xs">
-                <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-1.5 flex justify-between gap-4">
-                    <span class="truncate">Trường Đại học Công nghệ Kỹ thuật Vĩnh Long · Khoa Công nghệ Thông tin</span>
-                    <span class="hidden sm:inline">Hỏi đáp tài liệu môn học bằng RAG và mô hình ngôn ngữ lớn</span>
-                </div>
-            </div>
-
+    <body class="font-sans antialiased" x-data="{ menu: false }">
+        <a href="#noi-dung" class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2">Tới nội dung chính</a>
+        <div class="flex min-h-screen lg:pl-60">
             @include('layouts.navigation')
 
-            @isset($header)
-                <header class="bg-gradient-to-r from-brand-700 via-brand-600 to-brand-500 text-white">
-                    <div class="max-w-7xl mx-auto py-6 px-4 sm:px-6 lg:px-8">
-                        {{ $header }}
-                    </div>
-                </header>
-            @endisset
-
-            <main class="flex-1">
-                {{ $slot }}
-            </main>
-
-            <footer class="border-t bg-white">
-                <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-gray-500">
-                    <div class="flex items-center gap-2">
-                        <img src="{{ asset('images/logo-vlute.png') }}" alt="VLUTE" class="h-6 w-6">
-                        <span>© {{ date('Y') }} Khoa Công nghệ Thông tin – VLUTE</span>
-                    </div>
-                    <span>Đồ án 1 · Trợ lý học tập ảo ứng dụng RAG và LLM</span>
+            <div class="flex min-w-0 flex-1 flex-col">
+                <div class="sticky top-0 z-20 flex h-14 items-center gap-3 bg-brand-800 px-4 text-white lg:hidden">
+                    <button type="button" @click="menu = true" class="-ms-2 rounded-lg p-2 hover:bg-white/10" aria-label="Mở menu"><x-icon name="menu" class="h-6 w-6" /></button>
+                    <span class="font-semibold">{{ $title ?? 'Trợ lý học tập ảo' }}</span>
                 </div>
-            </footer>
+                <main id="noi-dung" class="flex-1 {{ $attributes->has('full') ? '' : 'mx-auto w-full max-w-6xl px-4 py-8 sm:px-8' }}">
+                    {{ $slot }}
+                </main>
+            </div>
         </div>
+
+        <dialog id="confirm-dialog" class="w-[min(26rem,calc(100vw-2rem))]" aria-labelledby="confirm-text">
+            <div class="p-6">
+                <p id="confirm-text" data-text class="text-[15px] font-medium text-slate-800"></p>
+                <form method="dialog" class="mt-6 flex justify-end gap-2">
+                    <button class="btn-light">Không</button>
+                    <button type="button" data-ok class="btn-danger">Xóa</button>
+                </form>
+            </div>
+        </dialog>
     </body>
 </html>

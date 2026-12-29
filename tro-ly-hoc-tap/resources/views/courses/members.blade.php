@@ -1,126 +1,81 @@
 <x-app-layout>
-    <x-slot name="title">Sinh viên môn học</x-slot>
-    <x-slot name="header">
-        <x-page-header title="Quản lý sinh viên" :subtitle="$course ? 'Thêm, tạo tài khoản hoặc import CSV sinh viên cho môn '.$course->code : 'Chọn môn học bạn đang giảng dạy'"
-                       icon="M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm13 9v-1a4 4 0 0 0-3-3.87M16 4.13a3 3 0 0 1 0 5.74">
-            @if ($courses->isNotEmpty())
-                <select onchange="location.href=this.value" class="rounded-lg border-0 bg-white/95 text-sm text-gray-800 focus:ring-2 focus:ring-white">
-                    @foreach ($courses as $c)
-                        <option value="{{ route('courses.members.index', $c) }}" @selected($course && $course->id === $c->id)>{{ $c->code }} – {{ $c->name }}</option>
-                    @endforeach
-                </select>
-                @if ($course)
-                    <a href="{{ route('analytics.export', [$course, 'type' => 'students']) }}" class="rounded-lg bg-white/15 px-3 py-2 text-sm font-medium ring-1 ring-white/30 hover:bg-white/25">Xuất CSV</a>
-                @endif
-            @endif
-        </x-page-header>
-    </x-slot>
+    <x-slot name="title">Sinh viên</x-slot>
+    <x-page-header :title="$course ? 'Sinh viên lớp '.$course->code : 'Sinh viên'" :subtitle="$course?->name">
+        <x-course-switcher :courses="$courses" :current="$course" route="courses.members.index" />
+        @if ($course)<a href="{{ route('analytics.export', [$course, 'type' => 'students']) }}" class="btn-light"><x-icon name="download" class="h-4 w-4" /> Tải danh sách CSV</a>@endif
+    </x-page-header>
+    <x-flash />
 
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-        <x-flash />
-        @if (! $course)
-            <div class="card p-8 text-center text-gray-500">Bạn chưa được phân công giảng dạy môn nào.</div>
-        @else
-            {{-- 3 cách thêm sinh viên: có sẵn, tạo nhanh, import CSV --}}
-            <div class="grid gap-5 lg:grid-cols-3">
-                <form method="POST" action="{{ route('courses.students.add', $course) }}" class="card p-5 space-y-3">
-                    @csrf
-                    <div class="font-semibold text-gray-800">1. Thêm sinh viên có sẵn</div>
-                    <div>
-                        <label class="label">Chọn trong danh sách</label>
-                        <select name="user_id" class="input w-full">
-                            <option value="">-- Chọn sinh viên --</option>
-                            @foreach ($availableStudents as $s)
-                                <option value="{{ $s->id }}">{{ $s->student_code ? "[{$s->student_code}] " : '' }}{{ $s->name }} – {{ $s->email }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-                    <div>
-                        <label class="label">Hoặc nhập MSSV / Email</label>
-                        <input name="identifier" placeholder="VD: 22004005 hoặc sv@tlht.test" class="input w-full">
-                    </div>
-                    <button class="btn-primary w-full">Thêm vào môn</button>
-                </form>
+    @if (! $course)
+        <div class="panel"><x-empty icon="users" title="Chưa có lớp nào">{{ auth()->user()->isAdmin() ? 'Tạo môn học trước rồi quay lại đây.' : 'Quản trị viên sẽ phân công môn cho bạn.' }}</x-empty></div>
+    @else
+        <div class="grid items-start gap-8 lg:grid-cols-[1fr_18rem]">
+            <section class="order-2 min-w-0 lg:order-1">
+                <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+                    <form method="GET" action="{{ route('courses.members.index', $course) }}" class="flex items-center gap-2">
+                        <input name="q" value="{{ $search }}" placeholder="Tìm MSSV, họ tên, email" aria-label="Tìm sinh viên" class="input w-60">
+                        <button class="btn-light">Tìm</button>
+                        @if ($search !== '')<a href="{{ route('courses.members.index', $course) }}" class="link text-sm">Bỏ tìm</a>@endif
+                    </form>
+                    <span class="text-sm text-slate-500">{{ $search !== '' ? $students->count().' trên '.$totalStudents : $totalStudents }} sinh viên</span>
+                </div>
+                <div class="panel overflow-x-auto">
+                    <table class="tbl">
+                        <thead><tr><th>Sinh viên</th><th>MSSV</th><th class="num">Câu hỏi</th><th class="num">Trắc nghiệm</th><th class="num">Điểm TB</th><th><span class="sr-only">Thao tác</span></th></tr></thead>
+                        <tbody>
+                            @forelse ($students as $s)
+                                @php($act = $activity[$s->id])
+                                <tr>
+                                    <td><div class="font-medium text-slate-800">{{ $s->name }}</div><div class="text-[13px] text-slate-500">{{ $s->email }}</div></td>
+                                    <td class="tabular-nums text-slate-600">{{ $s->student_code ?? 'Chưa khai' }}</td>
+                                    <td class="num">{{ $act['questions'] }}</td>
+                                    <td class="num">{{ $act['quizzes'] }}</td>
+                                    <td class="num">{{ $act['avg_pct'] !== null ? number_format($act['avg_pct'], 0).'%' : '–' }}</td>
+                                    <td class="num">
+                                        <form method="POST" action="{{ route('courses.students.remove', [$course, $s]) }}" data-confirm="Gỡ {{ $s->name }} khỏi lớp {{ $course->code }}? Tài khoản vẫn còn, chỉ không hỏi được tài liệu lớp này nữa." data-confirm-ok="Gỡ khỏi lớp">
+                                            @csrf @method('DELETE')
+                                            <button class="btn-icon -my-1 hover:!bg-red-50 hover:!text-red-700" title="Gỡ khỏi lớp" aria-label="Gỡ {{ $s->name }} khỏi lớp"><x-icon name="trash" /></button>
+                                        </form>
+                                    </td>
+                                </tr>
+                            @empty
+                                <tr><td colspan="6"><x-empty icon="users" :title="$search !== '' ? 'Không có sinh viên nào khớp' : 'Lớp chưa có sinh viên'">{{ $search !== '' ? '' : 'Gửi mã tham gia cho lớp, hoặc dán danh sách MSSV vào ô bên cạnh.' }}</x-empty></td></tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+            </section>
 
-                <form method="POST" action="{{ route('courses.students.create', $course) }}" class="card p-5 space-y-3">
-                    @csrf
-                    <div class="font-semibold text-gray-800">2. Tạo tài khoản SV & thêm ngay</div>
-                    <div class="grid grid-cols-2 gap-2">
-                        <div>
-                            <label class="label">MSSV *</label>
-                            <input name="student_code" required maxlength="30" placeholder="22004010" class="input w-full uppercase font-mono">
+            <div class="order-1 space-y-6 lg:order-2">
+                <section class="panel p-6">
+                    <h2 class="panel-title">Mã tham gia lớp</h2>
+                    @if ($course->join_code)
+                        <p class="mt-3 select-all rounded-lg bg-brand-50 py-3 text-center text-2xl font-bold tracking-[.12em] text-brand-800">{{ $course->join_code }}</p>
+                        <p class="hint">Sinh viên nhập mã này khi đăng ký, hoặc ở trang Tổng quan nếu đã có tài khoản.</p>
+                        <div class="mt-4 grid grid-cols-2 gap-2">
+                            <button type="button" class="btn-light btn-sm" data-copy="{{ $course->join_code }}">Chép mã</button>
+                            <button type="button" class="btn-light btn-sm" data-copy="{{ route('register', ['ma' => $course->join_code]) }}">Chép link</button>
                         </div>
-                        <div>
-                            <label class="label">Mật khẩu (tùy chọn)</label>
-                            <input name="password" type="password" minlength="8" placeholder="Tự sinh" class="input w-full">
+                        <div class="mt-4 flex justify-between text-sm">
+                            <form method="POST" action="{{ route('courses.join-code.renew', $course) }}" data-confirm="Đổi mã mới? Mã {{ $course->join_code }} sẽ hết tác dụng ngay, sinh viên đang học không bị ảnh hưởng." data-confirm-ok="Đổi mã">@csrf<button class="link">Đổi mã</button></form>
+                            <form method="POST" action="{{ route('courses.join-code.close', $course) }}" data-confirm="Đóng lớp {{ $course->code }}? Không ai tự vào lớp được nữa cho tới khi bạn mở lại." data-confirm-ok="Đóng lớp">@csrf @method('DELETE')<button class="link-danger">Đóng lớp</button></form>
                         </div>
-                    </div>
-                    <input name="name" required minlength="2" maxlength="255" placeholder="Họ và tên sinh viên *" class="input w-full">
-                    <input name="email" type="email" required maxlength="255" placeholder="Email sinh viên *" class="input w-full">
-                    <button class="btn-primary w-full">Tạo & thêm vào môn</button>
-                </form>
-
-                <form method="POST" action="{{ route('courses.students.import', $course) }}" enctype="multipart/form-data" class="card p-5 flex flex-col justify-between space-y-3">
-                    @csrf
-                    <div class="space-y-2">
-                        <div class="font-semibold text-gray-800">3. Import danh sách CSV</div>
-                        <p class="text-xs text-gray-500">Mỗi dòng gồm 3 cột: <code class="rounded bg-slate-100 px-1">mssv,ho_ten,email</code>. Tài khoản chưa có sẽ tự được tạo với mật khẩu mặc định <code class="rounded bg-slate-100 px-1">&lt;MSSV&gt;@Tlht</code>.</p>
-                        <input type="file" name="csv" accept=".csv,.txt" required class="input w-full py-2 text-xs">
-                    </div>
-                    <button class="btn-light w-full">Tải lên & Import CSV</button>
-                </form>
-            </div>
-
-            <div class="flex flex-wrap items-center justify-between gap-3">
-                <form method="GET" action="{{ route('courses.members.index', $course) }}" class="flex items-center gap-2">
-                    <input name="q" value="{{ $search }}" placeholder="Tìm theo MSSV, họ tên hoặc email..." class="input w-72">
-                    <button class="btn-light">Tìm</button>
-                    @if ($search !== '')
-                        <a href="{{ route('courses.members.index', $course) }}" class="text-sm text-gray-500 hover:underline">Xóa lọc</a>
+                    @else
+                        <p class="mt-2 text-sm text-slate-600">Lớp đang đóng, sinh viên không tự vào được.</p>
+                        <form method="POST" action="{{ route('courses.join-code.renew', $course) }}" class="mt-4">@csrf<button class="btn-primary w-full">Mở lớp và tạo mã</button></form>
                     @endif
-                </form>
-                <div class="text-sm text-gray-500">Tổng cộng: <b class="text-gray-800">{{ $students->count() }}</b> sinh viên</div>
-            </div>
+                </section>
 
-            <div class="card overflow-x-auto">
-                <table class="min-w-full text-sm">
-                    <thead class="bg-slate-50 text-left text-xs uppercase tracking-wide text-gray-500">
-                        <tr>
-                            <th class="px-5 py-3">MSSV</th>
-                            <th class="px-4 py-3">Họ tên</th>
-                            <th class="px-4 py-3">Email</th>
-                            <th class="px-4 py-3 text-right">Câu đã hỏi</th>
-                            <th class="px-4 py-3 text-right">Bài trắc nghiệm</th>
-                            <th class="px-4 py-3 text-right">Điểm TB</th>
-                            <th class="px-5 py-3"></th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y">
-                        @forelse ($students as $s)
-                            @php $act = $activity[$s->id] ?? ['questions' => 0, 'quizzes' => 0, 'avg_pct' => null]; @endphp
-                            <tr class="hover:bg-slate-50">
-                                <td class="px-5 py-3 font-mono text-xs font-semibold text-brand-700">{{ $s->student_code ?? '—' }}</td>
-                                <td class="px-4 py-3 font-medium text-gray-800">{{ $s->name }}</td>
-                                <td class="px-4 py-3 text-gray-600">{{ $s->email }}</td>
-                                <td class="px-4 py-3 text-right tabular-nums">{{ $act['questions'] }}</td>
-                                <td class="px-4 py-3 text-right tabular-nums">{{ $act['quizzes'] }}</td>
-                                <td class="px-4 py-3 text-right tabular-nums font-medium {{ $act['avg_pct'] !== null ? 'text-accent-700' : 'text-gray-400' }}">
-                                    {{ $act['avg_pct'] !== null ? $act['avg_pct'].'%' : '—' }}
-                                </td>
-                                <td class="px-5 py-3 text-right">
-                                    <form method="POST" action="{{ route('courses.students.remove', [$course, $s]) }}" data-name="{{ $s->name }}"
-                                          onsubmit="return confirm('Gỡ sinh viên ' + this.dataset.name + ' khỏi môn?')">
-                                        @csrf @method('DELETE')
-                                        <button class="font-medium text-red-600 hover:underline">Gỡ</button>
-                                    </form>
-                                </td>
-                            </tr>
-                        @empty
-                            <tr><td colspan="7" class="px-5 py-10 text-center text-gray-400">Môn học chưa có sinh viên nào.</td></tr>
-                        @endforelse
-                    </tbody>
-                </table>
+                <form method="POST" action="{{ route('courses.students.add', $course) }}" class="panel p-6" data-busy="Đang thêm...">
+                    @csrf
+                    <h2 class="panel-title">Thêm sinh viên đã có tài khoản</h2>
+                    <label class="sr-only" for="identifiers">MSSV hoặc email</label>
+                    <textarea id="identifiers" name="identifiers" rows="5" required maxlength="20000" placeholder="22004005&#10;22004006&#10;sv@vlute.edu.vn" class="input mt-3 w-full">{{ old('identifiers') }}</textarea>
+                    <p class="hint">Mỗi dòng một MSSV hoặc email. Có thể dán cả bảng từ Excel.</p>
+                    <button class="btn-primary mt-4 w-full">Thêm vào lớp</button>
+                    <p class="hint">Bạn nào chưa có tài khoản thì {{ auth()->user()->isAdmin() ? '' : 'tự đăng ký bằng mã lớp, hoặc quản trị viên cấp.' }}@if (auth()->user()->isAdmin())<a href="{{ route('admin.users.index') }}" class="link">cấp ở trang Tài khoản</a>.@endif</p>
+                </form>
             </div>
-        @endif
-    </div>
+        </div>
+    @endif
 </x-app-layout>

@@ -1,6 +1,150 @@
 {
+  "node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-extra-400-normal.woff2": {
+    "file": "assets/be-vietnam-pro-extra-400-normal-BZdcjX5G.woff2",
+    "src": "node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-extra-400-normal.woff2"
+  },
+  "node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-extra-500-normal.woff2": {
+    "file": "assets/be-vietnam-pro-extra-500-normal-CtuQiq0x.woff2",
+    "src": "node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-extra-500-normal.woff2"
+  },
+  "node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-extra-600-normal.woff2": {
+    "file": "assets/be-vietnam-pro-extra-600-normal-l00ehDUv.woff2",
+    "src": "node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-extra-600-normal.woff2"
+  },
+  "node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-extra-700-normal.woff2": {
+    "file": "assets/be-vietnam-pro-extra-700-normal-BoKP5WKz.woff2",
+    "src": "node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-extra-700-normal.woff2"
+  },
+  "node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-latin-400-normal.woff2": {
+    "file": "assets/be-vietnam-pro-latin-400-normal-C4cwcUh7.woff2",
+    "src": "node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-latin-400-normal.woff2"
+  },
+  "node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-latin-500-normal.woff2": {
+    "file": "assets/be-vietnam-pro-latin-500-normal-Dw5FC5br.woff2",
+    "src": "node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-latin-500-normal.woff2"
+  },
+  "node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-latin-600-normal.woff2": {
+    "file": "assets/be-vietnam-pro-latin-600-normal-DNK2RG-3.woff2",
+    "src": "node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-latin-600-normal.woff2"
+  },
+  "node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-latin-700-normal.woff2": {
+    "file": "assets/be-vietnam-pro-latin-700-normal-D_gegr5N.woff2",
+    "src": "node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-latin-700-normal.woff2"
+  },
+  "node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-latin-ext-400-normal.woff2": {
+    "file": "assets/be-vietnam-pro-latin-ext-400-normal-D9tec7IF.woff2",
+    "src": "node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-latin-ext-400-normal.woff2"
+  },
+  "node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-latin-ext-500-normal.woff2": {
+    "file": "assets/be-vietnam-pro-latin-ext-500-normal-CX8GRyty.woff2",
+    "src": "node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-latin-ext-500-normal.woff2"
+  },
+  "node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-latin-ext-600-normal.woff2": {
+    "file": "assets/be-vietnam-pro-latin-ext-600-normal-DO8iRZIy.woff2",
+    "src": "node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-latin-ext-600-normal.woff2"
+  },
+  "node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-latin-ext-700-normal.woff2": {
+    "file": "assets/be-vietnam-pro-latin-ext-700-normal--lFok7e8.woff2",
+    "src": "node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-latin-ext-700-normal.woff2"
+  },
+  "node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-vietnamese-400-normal.woff2": {
+    "file": "assets/be-vietnam-pro-vietnamese-400-normal-DWgKsoyz.woff2",
+    "src": "node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-vietnamese-400-normal.woff2"
+  },
+  "node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-vietnamese-500-normal.woff2": {
+    "file": "assets/be-vietnam-pro-vietnamese-500-normal-OvNia1WD.woff2",
+    "src": "node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-vietnamese-500-normal.woff2"
+  },
+  "node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-vietnamese-600-normal.woff2": {
+    "file": "assets/be-vietnam-pro-vietnamese-600-normal-B3OVNhyf.woff2",
+    "src": "node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-vietnamese-600-normal.woff2"
+  },
+  "node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-vietnamese-700-normal.woff2": {
+    "file": "assets/be-vietnam-pro-vietnamese-700-normal-C1BG9BsE.woff2",
+    "src": "node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-vietnamese-700-normal.woff2"
+  },
+  "node_modules/@fontsource/playpen-sans/files/playpen-sans-cyrillic-400-normal.woff2": {
+    "file": "assets/playpen-sans-cyrillic-400-normal-BlYkrCXL.woff2",
+    "src": "node_modules/@fontsource/playpen-sans/files/playpen-sans-cyrillic-400-normal.woff2"
+  },
+  "node_modules/@fontsource/playpen-sans/files/playpen-sans-cyrillic-ext-400-normal.woff2": {
+    "file": "assets/playpen-sans-cyrillic-ext-400-normal-Bxm9Boez.woff2",
+    "src": "node_modules/@fontsource/playpen-sans/files/playpen-sans-cyrillic-ext-400-normal.woff2"
+  },
+  "node_modules/@fontsource/playpen-sans/files/playpen-sans-emoji-400-normal-10.woff2": {
+    "file": "assets/playpen-sans-emoji-400-normal-10-D4l97iCL.woff2",
+    "src": "node_modules/@fontsource/playpen-sans/files/playpen-sans-emoji-400-normal-10.woff2"
+  },
+  "node_modules/@fontsource/playpen-sans/files/playpen-sans-emoji-400-normal-2.woff2": {
+    "file": "assets/playpen-sans-emoji-400-normal-2-DW6xeXUQ.woff2",
+    "src": "node_modules/@fontsource/playpen-sans/files/playpen-sans-emoji-400-normal-2.woff2"
+  },
+  "node_modules/@fontsource/playpen-sans/files/playpen-sans-emoji-400-normal-3.woff2": {
+    "file": "assets/playpen-sans-emoji-400-normal-3-IYESdlZh.woff2",
+    "src": "node_modules/@fontsource/playpen-sans/files/playpen-sans-emoji-400-normal-3.woff2"
+  },
+  "node_modules/@fontsource/playpen-sans/files/playpen-sans-emoji-400-normal-4.woff2": {
+    "file": "assets/playpen-sans-emoji-400-normal-4-B-F66wb4.woff2",
+    "src": "node_modules/@fontsource/playpen-sans/files/playpen-sans-emoji-400-normal-4.woff2"
+  },
+  "node_modules/@fontsource/playpen-sans/files/playpen-sans-emoji-400-normal-5.woff2": {
+    "file": "assets/playpen-sans-emoji-400-normal-5-C5ZOB6Ut.woff2",
+    "src": "node_modules/@fontsource/playpen-sans/files/playpen-sans-emoji-400-normal-5.woff2"
+  },
+  "node_modules/@fontsource/playpen-sans/files/playpen-sans-emoji-400-normal-6.woff2": {
+    "file": "assets/playpen-sans-emoji-400-normal-6-BSSTGaEh.woff2",
+    "src": "node_modules/@fontsource/playpen-sans/files/playpen-sans-emoji-400-normal-6.woff2"
+  },
+  "node_modules/@fontsource/playpen-sans/files/playpen-sans-emoji-400-normal-7.woff2": {
+    "file": "assets/playpen-sans-emoji-400-normal-7-CesmnwMT.woff2",
+    "src": "node_modules/@fontsource/playpen-sans/files/playpen-sans-emoji-400-normal-7.woff2"
+  },
+  "node_modules/@fontsource/playpen-sans/files/playpen-sans-emoji-400-normal-8.woff2": {
+    "file": "assets/playpen-sans-emoji-400-normal-8-hI7BXVJ5.woff2",
+    "src": "node_modules/@fontsource/playpen-sans/files/playpen-sans-emoji-400-normal-8.woff2"
+  },
+  "node_modules/@fontsource/playpen-sans/files/playpen-sans-emoji-400-normal-9.woff2": {
+    "file": "assets/playpen-sans-emoji-400-normal-9-D8XG_mPE.woff2",
+    "src": "node_modules/@fontsource/playpen-sans/files/playpen-sans-emoji-400-normal-9.woff2"
+  },
+  "node_modules/@fontsource/playpen-sans/files/playpen-sans-extra-400-normal.woff2": {
+    "file": "assets/playpen-sans-extra-400-normal-BawISLFS.woff2",
+    "src": "node_modules/@fontsource/playpen-sans/files/playpen-sans-extra-400-normal.woff2"
+  },
+  "node_modules/@fontsource/playpen-sans/files/playpen-sans-greek-400-normal.woff2": {
+    "file": "assets/playpen-sans-greek-400-normal-CivfgxDO.woff2",
+    "src": "node_modules/@fontsource/playpen-sans/files/playpen-sans-greek-400-normal.woff2"
+  },
+  "node_modules/@fontsource/playpen-sans/files/playpen-sans-latin-400-normal.woff2": {
+    "file": "assets/playpen-sans-latin-400-normal-RHy31gLl.woff2",
+    "src": "node_modules/@fontsource/playpen-sans/files/playpen-sans-latin-400-normal.woff2"
+  },
+  "node_modules/@fontsource/playpen-sans/files/playpen-sans-latin-ext-400-normal.woff2": {
+    "file": "assets/playpen-sans-latin-ext-400-normal-ptSgfg71.woff2",
+    "src": "node_modules/@fontsource/playpen-sans/files/playpen-sans-latin-ext-400-normal.woff2"
+  },
+  "node_modules/@fontsource/playpen-sans/files/playpen-sans-math-400-normal.woff2": {
+    "file": "assets/playpen-sans-math-400-normal-CKM99fdE.woff2",
+    "src": "node_modules/@fontsource/playpen-sans/files/playpen-sans-math-400-normal.woff2"
+  },
+  "node_modules/@fontsource/playpen-sans/files/playpen-sans-vietnamese-400-normal.woff2": {
+    "file": "assets/playpen-sans-vietnamese-400-normal-CN0laTw8.woff2",
+    "src": "node_modules/@fontsource/playpen-sans/files/playpen-sans-vietnamese-400-normal.woff2"
+  },
+  "node_modules/dompurify/dist/purify.es.mjs": {
+    "file": "assets/purify.es-DxdA0B9h.js",
+    "name": "purify.es",
+    "src": "node_modules/dompurify/dist/purify.es.mjs",
+    "isDynamicEntry": true
+  },
+  "node_modules/marked/lib/marked.esm.js": {
+    "file": "assets/marked.esm-CVZMGQXs.js",
+    "name": "marked.esm",
+    "src": "node_modules/marked/lib/marked.esm.js",
+    "isDynamicEntry": true
+  },
   "resources/css/app.css": {
-    "file": "assets/app-CezvgSdO.css",
+    "file": "assets/app-D4hw1JTY.css",
     "src": "resources/css/app.css",
     "isEntry": true,
     "name": "app",
@@ -9,15 +153,23 @@
     ]
   },
   "resources/js/app.js": {
-    "file": "assets/app-CQsktF47.js",
+    "file": "assets/app-Cq60vdDb.js",
     "name": "app",
     "src": "resources/js/app.js",
-    "isEntry": true
+    "isEntry": true,
+    "dynamicImports": [
+      "node_modules/marked/lib/marked.esm.js",
+      "node_modules/dompurify/dist/purify.es.mjs"
+    ]
   },
-  "resources/js/chat.js": {
-    "file": "assets/chat-CD4Ntqu9.js",
-    "name": "chat",
-    "src": "resources/js/chat.js",
-    "isEntry": true
+  "resources/js/hoi-dap.js": {
+    "file": "assets/hoi-dap-DR22yoLa.js",
+    "name": "hoi-dap",
+    "src": "resources/js/hoi-dap.js",
+    "isEntry": true,
+    "imports": [
+      "node_modules/marked/lib/marked.esm.js",
+      "node_modules/dompurify/dist/purify.es.mjs"
+    ]
   }
 }

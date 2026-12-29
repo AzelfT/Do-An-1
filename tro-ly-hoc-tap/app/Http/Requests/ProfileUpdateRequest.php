@@ -16,15 +16,13 @@ class ProfileUpdateRequest extends FormRequest
      */
     public function rules(): array
     {
-        return [
+        // MSSV định danh sinh viên trong danh sách lớp nên chỉ tự khai được một lần, sau đó quản trị viên mới sửa được
+        $canSetCode = $this->user()->isStudent() && ! $this->user()->student_code;
+
+        return ($canSetCode ? [
+            'student_code' => ['nullable', 'string', 'max:30', 'regex:/^[A-Za-z0-9_-]+$/', Rule::unique(User::class, 'student_code')],
+        ] : []) + [
             'name' => ['required', 'string', 'max:255'],
-            'student_code' => [
-                'nullable',
-                'string',
-                'max:30',
-                'regex:/^[A-Za-z0-9_-]+$/',
-                Rule::unique(User::class, 'student_code')->ignore($this->user()->id),
-            ],
             'email' => [
                 'required',
                 'string',

@@ -7,20 +7,17 @@ use App\Models\Message;
 use App\Models\QuizAttempt;
 use App\Models\User;
 use Illuminate\Http\Request;
-use Illuminate\Support\Str;
 
 /**
- * Quản lý sinh viên trong môn học: giảng viên (môn mình dạy) và quản trị viên đều dùng được.
- * Hỗ trợ tìm theo MSSV/tên/email, thêm từng sinh viên, tạo nhanh tài khoản SV, import CSV và gỡ SV.
+ * Danh sách sinh viên của lớp. Giảng viên chỉ đưa sinh viên ĐÃ CÓ tài khoản vào lớp mình dạy hoặc gỡ ra;
+ * việc tạo tài khoản thuộc về quản trị viên (Admin\UserController) và sinh viên tự đăng ký bằng mã tham gia.
  */
 class CourseMemberController extends Controller
 {
     public function index(Request $request, ?Course $course = null)
     {
         $user = $request->user();
-        $courses = $user->isAdmin()
-            ? Course::orderBy('code')->get()
-            : $user->courses()->wherePivot('role_in_course', 'lecturer')->orderBy('code')->get();
+        $courses = $user->teachingCourses();
         $course ??= $courses->first();
         if ($course) {
             abort_unless($user->teaches($course), 403);
@@ -28,12 +25,10 @@ class CourseMemberController extends Controller
 
         $search = trim((string) $request->query('q', ''));
         $students = collect();
-        $availableStudents = collect();
         $activity = [];
 
         if ($course) {
-            $students = $course->users()
-                ->wherePivot('role_in_course', 'student')
+            $students = $course->students()
                 ->when($search !== '', fn ($q) => $q->where(function ($sub) use ($search) {
                     $sub->where('users.name', 'like', "%{$search}%")
                         ->orWhere('users.email', 'like', "%{$search}%")
@@ -42,13 +37,6 @@ class CourseMemberController extends Controller
                 ->orderBy('users.student_code')
                 ->orderBy('users.name')
                 ->get();
-
-            $memberIds = $course->users()->pluck('users.id')->all();
-            $availableStudents = User::where('role', 'student')
-                ->whereNotIn('id', $memberIds)
-                ->orderBy('student_code')
-                ->orderBy('name')
-                ->get(['id', 'student_code', 'name', 'email']);
 
             $qCounts = Message::query()
                 ->join('conversations', 'conversations.id', '=', 'messages.conversation_id')
@@ -65,13 +53,12 @@ class CourseMemberController extends Controller
 
             foreach ($students as $s) {
                 $qs = $quizStats[$s->id] ?? collect();
-                $avg = $qs->isNotEmpty()
-                    ? round($qs->avg(fn ($item) => $item->total_questions ? $item->score * 100 / $item->total_questions : 0), 1)
-                    : null;
                 $activity[$s->id] = [
                     'questions' => (int) ($qCounts[$s->id] ?? 0),
                     'quizzes' => $qs->count(),
-                    'avg_pct' => $avg,
+                    'avg_pct' => $qs->isNotEmpty()
+                        ? round($qs->avg(fn ($q) => $q->total_questions ? $q->score * 100 / $q->total_questions : 0), 1)
+                        : null,
                 ];
             }
         }
@@ -80,159 +67,73 @@ class CourseMemberController extends Controller
             'courses' => $courses,
             'course' => $course,
             'students' => $students,
-            'availableStudents' => $availableStudents,
+            'totalStudents' => $course ? $course->students()->count() : 0,
             'activity' => $activity,
             'search' => $search,
         ]);
     }
 
-    /** Thêm sinh viên đã có tài khoản bằng user_id hoặc MSSV/email. */
+    /**
+     * Thêm sinh viên đã có tài khoản: mỗi dòng một người, có MSSV hoặc email.
+     * Dòng nhiều cột (dán từ Excel, CSV) thì lấy cột đầu tiên khớp với một tài khoản.
+     */
     public function add(Request $request, Course $course)
     {
         abort_unless($request->user()->teaches($course), 403);
-        $data = $request->validate([
-            'user_id' => 'nullable|integer|exists:users,id',
-            'identifier' => 'nullable|string|max:255',
+        $data = $request->validate(['identifiers' => 'required|string|max:20000'], [
+            'identifiers.required' => 'Hãy nhập ít nhất một MSSV hoặc email.',
         ]);
 
-        $student = null;
-        if (! empty($data['user_id'])) {
-            $student = User::findOrFail($data['user_id']);
-        } elseif (! empty($data['identifier'])) {
-            $id = trim($data['identifier']);
-            $student = User::where('student_code', strtoupper($id))
-                ->orWhere('email', strtolower($id))
-                ->first();
+        $rows = collect(preg_split('/\r\n|\r|\n/', $data['identifiers']))
+            ->map(fn ($line) => array_values(array_filter(array_map('trim', preg_split('/[,;\t]+/', $line)), fn ($v) => $v !== '')))
+            ->filter()->values();
+        $tokens = $rows->flatten();
+        $students = User::where('role', 'student')
+            ->where(fn ($q) => $q->whereIn('student_code', $tokens->map(fn ($t) => strtoupper($t)))
+                ->orWhereIn('email', $tokens->map(fn ($t) => strtolower($t))))
+            ->get();
+        $byCode = $students->whereNotNull('student_code')->keyBy(fn ($s) => strtoupper($s->student_code));
+        $byEmail = $students->keyBy(fn ($s) => strtolower($s->email));
+
+        [$added, $already, $missing] = [0, 0, []];
+        foreach ($rows as $i => $cols) {
+            $student = null;
+            foreach ($cols as $col) {
+                if ($student = $byCode[strtoupper($col)] ?? $byEmail[strtolower($col)] ?? null) {
+                    break;
+                }
+            }
             if (! $student) {
-                return back()->withErrors(['identifier' => "Không tìm thấy sinh viên với MSSV hoặc email \"{$id}\"."]);
-            }
-        } else {
-            return back()->withErrors(['identifier' => 'Vui lòng chọn sinh viên hoặc nhập MSSV/email.']);
-        }
-
-        if ($student->role !== 'student') {
-            return back()->withErrors(['identifier' => 'Giảng viên chỉ có thể thêm tài khoản có vai trò Sinh viên.']);
-        }
-        if ($course->users()->whereKey($student->id)->exists()) {
-            return back()->withErrors(['identifier' => "{$student->name} đã có trong môn {$course->code}."]);
-        }
-
-        $course->users()->attach($student->id, ['role_in_course' => 'student']);
-
-        return back()->with('status', "Đã thêm sinh viên {$student->name} vào môn {$course->code}.");
-    }
-
-    /** Tạo nhanh tài khoản sinh viên mới (kèm MSSV) và gán ngay vào môn học. */
-    public function createAndEnroll(Request $request, Course $course)
-    {
-        abort_unless($request->user()->teaches($course), 403);
-        $data = $request->validate([
-            'student_code' => ['required', 'string', 'max:30', 'regex:/^[A-Za-z0-9_-]+$/', 'unique:users,student_code'],
-            'name' => 'required|string|min:2|max:255',
-            'email' => 'required|email|max:255|unique:users,email',
-            'password' => 'nullable|string|min:8|max:255',
-        ], [
-            'student_code.regex' => 'MSSV chỉ gồm chữ không dấu, số, dấu gạch ngang hoặc gạch dưới.',
-            'student_code.unique' => 'MSSV này đã tồn tại — hãy dùng mục "Thêm sinh viên có sẵn".',
-            'email.unique' => 'Email này đã tồn tại — hãy dùng mục "Thêm sinh viên có sẵn".',
-        ]);
-
-        $plainPassword = ! empty($data['password']) ? $data['password'] : Str::password(10, true, true, false);
-        $student = User::create([
-            'student_code' => strtoupper(trim($data['student_code'])),
-            'name' => trim($data['name']),
-            'email' => strtolower(trim($data['email'])),
-            'password' => $plainPassword,
-            'role' => 'student',
-        ]);
-        $student->markEmailAsVerified();
-        $course->users()->attach($student->id, ['role_in_course' => 'student']);
-
-        $note = empty($data['password']) ? " (mật khẩu tạm: {$plainPassword})" : '';
-
-        return back()->with('status', "Đã tạo tài khoản {$student->student_code} – {$student->name} và thêm vào môn {$course->code}{$note}.");
-    }
-
-    /** Import danh sách sinh viên từ CSV: mssv,ho_ten,email (có hoặc không có dòng tiêu đề). */
-    public function importCsv(Request $request, Course $course)
-    {
-        abort_unless($request->user()->teaches($course), 403);
-        $request->validate([
-            'csv' => 'required|file|max:2048|mimes:csv,txt',
-        ], ['csv.mimes' => 'Chỉ hỗ trợ file CSV hoặc TXT.']);
-
-        $content = (string) file_get_contents($request->file('csv')->getRealPath());
-        $content = preg_replace('/^\xEF\xBB\xBF/', '', $content); // bỏ UTF-8 BOM nếu có
-        $lines = preg_split('/\r\n|\r|\n/', trim($content));
-
-        $added = 0;
-        $created = 0;
-        $skipped = 0;
-        foreach ($lines as $idx => $line) {
-            $line = trim($line);
-            if ($line === '') {
-                continue;
-            }
-            $cols = array_map('trim', str_getcsv($line));
-            if (count($cols) < 3) {
-                $skipped++;
-                continue;
-            }
-            // Bỏ qua dòng tiêu đề
-            if ($idx === 0 && preg_match('/mssv|student_code|mã/i', $cols[0])) {
-                continue;
-            }
-
-            [$mssv, $name, $email] = [strtoupper($cols[0]), $cols[1], strtolower($cols[2])];
-            if (! filter_var($email, FILTER_VALIDATE_EMAIL) || $name === '' || ! preg_match('/^[A-Za-z0-9_-]{2,30}$/', $mssv)) {
-                $skipped++;
-                continue;
-            }
-
-            $user = User::where('email', $email)->orWhere('student_code', $mssv)->first();
-            if ($user) {
-                if ($user->role !== 'student') {
-                    $skipped++;
-                    continue;
+                $isHeader = $i === 0 && preg_match('/mssv|mã|email|họ|ho_ten/iu', $cols[0]);
+                if (! $isHeader) {
+                    $missing[] = $cols[0];
                 }
-                if (! $user->student_code) {
-                    $user->update(['student_code' => $mssv]);
-                }
-            } else {
-                $user = User::create([
-                    'student_code' => $mssv,
-                    'name' => $name,
-                    'email' => $email,
-                    'password' => $mssv.'@Tlht', // mật khẩu mặc định ban đầu để SV đổi sau
-                    'role' => 'student',
-                ]);
-                $user->markEmailAsVerified();
-                $created++;
-            }
 
-            if (! $course->users()->whereKey($user->id)->exists()) {
-                $course->users()->attach($user->id, ['role_in_course' => 'student']);
-                $added++;
-            } else {
-                $skipped++;
+                continue;
             }
+            $course->enroll($student) ? $added++ : $already++;
         }
 
-        return back()->with('status', "Import CSV xong: thêm {$added} sinh viên vào môn (tạo mới {$created} tài khoản, bỏ qua {$skipped} dòng).");
+        $response = back();
+        if ($added || $already) {
+            $response->with('status', "Đã thêm {$added} sinh viên vào lớp {$course->code}".($already ? ", {$already} người đã ở trong lớp từ trước." : '.'));
+        }
+        if ($missing) {
+            $shown = implode(', ', array_slice($missing, 0, 10)).(count($missing) > 10 ? '…' : '');
+            $hint = $course->join_code ? " Gửi các bạn này mã tham gia {$course->join_code} để tự đăng ký, hoặc nhờ quản trị viên cấp tài khoản." : ' Nhờ quản trị viên cấp tài khoản trước.';
+            $response->withErrors(['identifiers' => count($missing)." sinh viên chưa có tài khoản: {$shown}.{$hint}"]);
+        }
+
+        return $response;
     }
 
-    /** Gỡ sinh viên khỏi môn (giảng viên không được gỡ giảng viên khác). */
+    /** Gỡ sinh viên khỏi lớp; việc gỡ giảng viên do quản trị viên làm ở trang Môn học. */
     public function remove(Request $request, Course $course, User $user)
     {
         abort_unless($request->user()->teaches($course), 403);
-        $pivot = $course->users()->whereKey($user->id)->first()?->pivot;
-        abort_unless($pivot, 404);
-        if (! $request->user()->isAdmin() && $pivot->role_in_course !== 'student') {
-            abort(403, 'Chỉ quản trị viên mới có thể gỡ giảng viên khỏi môn.');
-        }
-
+        abort_unless($course->students()->whereKey($user->id)->exists(), 404);
         $course->users()->detach($user->id);
 
-        return back()->with('status', "Đã gỡ {$user->name} khỏi môn {$course->code}.");
+        return back()->with('status', "Đã gỡ {$user->name} khỏi lớp {$course->code}. Bạn ấy vẫn xem lại được hội thoại cũ nhưng không hỏi tiếp được.");
     }
 }

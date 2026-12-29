@@ -42,6 +42,8 @@ class ProfileController extends Controller
      */
     public function destroy(Request $request): RedirectResponse
     {
+        // Tài khoản giảng viên, quản trị viên do nhà trường quản lý: tự xóa sẽ để lại lớp không người dạy hoặc hệ thống không quản trị
+        abort_unless($request->user()->isStudent(), 403, 'Chỉ sinh viên tự xóa được tài khoản. Hãy liên hệ quản trị viên.');
         $request->validateWithBag('userDeletion', [
             'password' => ['required', 'current_password'],
         ]);

@@ -2,6 +2,7 @@
 
 Chạy:  uvicorn app.main:app --host 127.0.0.1 --port 8001
 """
+import base64
 import hmac
 import json
 import logging
@@ -10,6 +11,7 @@ import time
 from pathlib import Path
 from typing import Literal
 
+import numpy as np
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
@@ -33,6 +35,22 @@ class HistoryItem(BaseModel):
     content: str
 
 
+class ChunkItem(BaseModel):
+    """Đoạn tài liệu do website tự tìm và gửi kèm (VECTOR_STORE=none)."""
+    id: int
+    document_id: int | None = None
+    file: str = ""
+    page: int | None = None
+    section: str | None = None
+    score: float = 0.0
+    content: str
+
+
+class QueryRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    history: list[HistoryItem] = []
+
+
 class ChatRequest(BaseModel):
     course_id: int
     course_name: str = ""
@@ -42,12 +60,17 @@ class ChatRequest(BaseModel):
     top_n: int = 5
     temperature: float = 0.2
     system_prompt: str = ""
+    # Website tự tìm đoạn thì gửi kèm câu đã viết lại (từ /query), các đoạn và thời gian đã dùng
+    query: str = ""
+    chunks: list[ChunkItem] | None = None
+    elapsed_ms: int = Field(default=0, ge=0)
 
 
 class SuggestRequest(BaseModel):
     course_name: str = ""
     question: str = ""
     chunk_ids: list[int] = Field(min_length=1, max_length=10)
+    chunks: list[ChunkItem] | None = None
 
 
 class QuizRequest(BaseModel):
@@ -57,22 +80,34 @@ class QuizRequest(BaseModel):
     num_questions: int = Field(default=5, ge=3, le=15)
     difficulty: Literal["easy", "medium", "hard"] = "medium"
     topic: str = Field(default="", max_length=200)
+    chunks: list[ChunkItem] | None = None
 
 
 class SummarizeRequest(BaseModel):
     course_name: str = ""
     document_id: int
     document_name: str = Field(default="tài liệu", max_length=255)
+    chunks: list[ChunkItem] | None = None
+
+
+def _rows(chunks: list[ChunkItem] | None) -> list[dict] | None:
+    return None if chunks is None else [c.model_dump() for c in chunks]
+
+
+def _pack(vector: list[float]) -> str:
+    """Vector float32 dạng base64, gọn hơn nhiều so với mảng số JSON."""
+    return base64.b64encode(np.asarray(vector, dtype="<f4").tobytes()).decode()
 
 
 @app.get("/health", dependencies=[Depends(require_key)])
 def health():
+    has_db = config.VECTOR_STORE != "none"
     try:
-        vectors, error = vectorstore.store().count(), None
+        vectors, error = (vectorstore.store().count() if has_db else None), None
     except Exception as e:  # noqa: BLE001 - chưa có bảng / chưa nối được CSDL thì vẫn báo rõ thay vì lỗi 500
         vectors, error = None, type(e).__name__
     try:
-        stats = db.index_stats()
+        stats = db.index_stats() if has_db else {"db_chunks": None, "db_ready_docs": None}
     except Exception:  # noqa: BLE001
         stats = {"db_chunks": None, "db_ready_docs": None}
     in_sync = (vectors == stats["db_chunks"]) if (vectors is not None and stats["db_chunks"] is not None) else None
@@ -81,6 +116,7 @@ def health():
         "llm_model": config.GEMINI_MODEL,
         "llm_key": bool(config.GEMINI_API_KEY),
         "embed_model": config.EMBED_MODEL,
+        "embed_key": vectorstore.model_key(),
         "rerank": config.RERANK_ENABLED,
         "vector_min_score": config.VECTOR_MIN_SCORE,
         "vector_store": config.VECTOR_STORE,
@@ -93,8 +129,11 @@ def health():
 
 
 @app.post("/ingest", dependencies=[Depends(require_key)])
-def ingest_document(document_id: int = Form(), course_id: int = Form(), file: UploadFile = File()):
-    """Nhận file từ Laravel (multipart) nên hai ứng dụng không cần chung ổ đĩa."""
+def ingest_document(document_id: int = Form(), course_id: int = Form(), store: bool = Form(default=True), file: UploadFile = File()):
+    """Nhận file từ Laravel (multipart) nên hai ứng dụng không cần chung ổ đĩa.
+
+    store=false: không ghi CSDL mà trả các đoạn kèm vector để website tự lưu, mỗi dòng một JSON.
+    """
     name = file.filename or "tai-lieu"
     max_bytes = config.MAX_UPLOAD_MB * 1024 * 1024
     written = 0
@@ -107,12 +146,36 @@ def ingest_document(document_id: int = Form(), course_id: int = Form(), file: Up
                     raise HTTPException(status_code=413, detail=f"File vượt quá giới hạn {config.MAX_UPLOAD_MB} MB.")
                 tmp.write(block)
         chunks = ingest.build_chunks(tmp.name, name)
-        count = rag.index_document(document_id, course_id, chunks)
+        if store:
+            count = rag.index_document(document_id, course_id, chunks)
+        else:
+            vectors = rag.embed_passages([c["content"] for c in chunks])
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
     finally:
         Path(tmp.name).unlink(missing_ok=True)
-    return {"num_chunks": count}
+    if store:
+        return {"num_chunks": count}
+
+    def lines():  # trả theo luồng vì Vercel giới hạn 4,5 MB cho phản hồi thường
+        yield json.dumps({"num_chunks": len(chunks), "model": vectorstore.model_key()}) + "\n"
+        for c, v in zip(chunks, vectors):
+            yield json.dumps({k: c[k] for k in ("chunk_index", "page", "section", "content", "token_count")}
+                             | {"vector": _pack(v)}, ensure_ascii=False) + "\n"
+
+    return StreamingResponse(lines(), media_type="application/x-ndjson")
+
+
+@app.post("/query", dependencies=[Depends(require_key)])
+def prepare_query(req: QueryRequest):
+    """Viết lại câu hỏi theo lịch sử và tạo vector để website tự tìm trong CSDL của mình."""
+    try:
+        query = rag.rewrite_question(req.question, [h.model_dump() for h in req.history])
+        return {"query": query, "model": vectorstore.model_key(), "vector": _pack(rag.embed_query(query)),
+                "min_score": config.VECTOR_MIN_SCORE}
+    except Exception as e:
+        logger.exception("Lỗi khi xử lý /query")
+        raise HTTPException(status_code=502, detail=f"Không tạo được vector cho câu hỏi: {e}")
 
 
 @app.delete("/documents/{document_id}", dependencies=[Depends(require_key)])
@@ -130,10 +193,13 @@ def chat(req: ChatRequest):
     history = [h.model_dump() for h in req.history]
 
     def events():
-        started = time.time()
+        started = time.time() - req.elapsed_ms / 1000
         try:
-            query = rag.rewrite_question(req.question, history)
-            chunks = rag.retrieve(req.course_id, query, req.top_k, req.top_n)
+            if req.chunks is None:
+                query = rag.rewrite_question(req.question, history)
+                chunks = rag.retrieve(req.course_id, query, req.top_k, req.top_n)
+            else:
+                query, chunks = req.query or req.question, _rows(req.chunks)
             if not chunks:
                 text = f"{config.NOT_FOUND} này. Bạn có thể hỏi lại cách khác hoặc liên hệ giảng viên."
                 yield _sse("token", {"text": text})
@@ -171,7 +237,7 @@ def chat(req: ChatRequest):
 @app.post("/suggest", dependencies=[Depends(require_key)])
 def suggest(req: SuggestRequest):
     try:
-        return {"questions": rag.suggest_questions(req.course_name, req.chunk_ids, req.question)}
+        return {"questions": rag.suggest_questions(req.course_name, req.chunk_ids, req.question, _rows(req.chunks))}
     except Exception as e:
         logger.exception("Lỗi khi xử lý /suggest")
         raise HTTPException(status_code=502, detail=f"Không tạo được câu hỏi ôn tập: {e}")
@@ -187,6 +253,7 @@ def quiz(req: QuizRequest):
             difficulty=req.difficulty,
             document_ids=req.document_ids,
             topic=req.topic,
+            chunks=_rows(req.chunks),
         )
         if not questions:
             raise HTTPException(status_code=422, detail="Chưa đủ nội dung tài liệu để tạo câu hỏi trắc nghiệm.")
@@ -201,7 +268,7 @@ def quiz(req: QuizRequest):
 @app.post("/summarize", dependencies=[Depends(require_key)])
 def summarize(req: SummarizeRequest):
     try:
-        return {"summary": rag.summarize_document(req.course_name, req.document_id, req.document_name)}
+        return {"summary": rag.summarize_document(req.course_name, req.document_id, req.document_name, _rows(req.chunks))}
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
