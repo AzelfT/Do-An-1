@@ -1,0 +1,9 @@
+.venv
+.env
+.env.*
+chroma_data
+eval
+scripts
+tests
+requirements-local.txt
+__pycache__

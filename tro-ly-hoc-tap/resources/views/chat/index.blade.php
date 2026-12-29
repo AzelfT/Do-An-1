@@ -38,7 +38,7 @@
                            class="flex items-start gap-2 rounded-lg px-2 py-2 text-sm {{ $active ? 'bg-brand-50 ring-1 ring-brand-100' : 'hover:bg-gray-50' }}">
                             <span class="mt-0.5 rounded px-1.5 py-0.5 text-[10px] font-bold text-white {{ $palette[$conv->course_id % count($palette)] }}">{{ $conv->course->code }}</span>
                             <span class="min-w-0">
-                                <span class="block truncate {{ $active ? 'font-semibold text-brand-800' : 'text-gray-700' }}">{{ $conv->title }}</span>
+                                <span @if ($active) id="conversation-active" @endif class="block truncate {{ $active ? 'font-semibold text-brand-800' : 'text-gray-700' }}">{{ $conv->title }}</span>
                                 <span class="block text-xs text-gray-400">{{ $conv->updated_at->diffForHumans() }}</span>
                             </span>
                         </a>
@@ -55,7 +55,7 @@
                         <span class="rounded-md px-2 py-1 text-xs font-bold text-white {{ $palette[$current->course_id % count($palette)] }}">{{ $current->course->code }}</span>
                         <form method="POST" action="{{ route('conversations.rename', $current) }}" class="min-w-0 flex-1">
                             @csrf @method('PATCH')
-                            <input name="title" value="{{ $current->title }}" required maxlength="255" title="Bấm để đổi tên, Enter để lưu"
+                            <input name="title" id="conversation-title" value="{{ $current->title }}" required maxlength="255" title="Bấm để đổi tên, Enter để lưu"
                                    class="w-full truncate border-0 px-0 font-semibold text-gray-800 focus:ring-0">
                         </form>
                         <form method="POST" action="{{ route('conversations.destroy', $current) }}" onsubmit="return confirm('Xóa hội thoại này?')">
@@ -78,13 +78,16 @@
                                     $srcs = $m->sources->map(fn ($s) => [
                                         'rank' => $s->rank,
                                         'chunk_id' => $s->chunk_id,
-                                        'file' => $s->chunk?->document?->original_name,
-                                        'page' => $s->chunk?->page,
+                                        'file' => $s->file_name,
+                                        'page' => $s->page,
+                                        'section' => $s->section,
+                                        'quote' => $s->quote,
                                     ])->values();
                                 @endphp
                                 <div class="flex gap-3">
                                     <x-bot-avatar />
                                     <div class="assistant-msg min-w-0 max-w-[90%]" data-message-id="{{ $m->id }}" data-rating="{{ $m->feedback?->rating }}"
+                                         data-comment="{{ $m->feedback?->comment }}" data-answered="{{ $m->answered ? 1 : 0 }}"
                                          data-sources="{{ $srcs->toJson(JSON_UNESCAPED_UNICODE) }}">
                                         <div class="md prose prose-sm max-w-none rounded-2xl rounded-tl-sm bg-slate-50 px-4 py-3 ring-1 ring-gray-100" data-raw="{{ $m->content }}"></div>
                                     </div>
@@ -151,7 +154,7 @@
                     <svg class="h-4 w-4 text-accent-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 6.25C10.5 5 8 4.5 4 4.5v13c4 0 6.5.5 8 1.75m0-13c1.5-1.25 4-1.75 8-1.75v13c-4 0-6.5.5-8 1.75m0-13v13"/></svg>
                     Đoạn tài liệu nguồn
                 </div>
-                <div id="source-body" class="mt-3 text-sm text-gray-500">Bấm vào trích dẫn [1], [2]… trong câu trả lời để xem đoạn giáo trình gốc tại đây.</div>
+                <div id="source-body" class="mt-3 text-sm text-gray-500">Bấm vào trích dẫn [1], [2]… hoặc “Xem cả đoạn” dưới câu trả lời để xem đoạn giáo trình gốc tại đây.</div>
             </aside>
         </div>
     </div>
@@ -160,7 +163,7 @@
         window.CHAT = {
             csrf: '{{ csrf_token() }}',
             chunkUrl: '{{ url('/chunks') }}',
-            feedbackUrl: '{{ url('/messages') }}',
+            messageUrl: '{{ url('/messages') }}',
             botAvatar: @js(view('components.bot-avatar')->render()),
             initial: @js($initial),
         };

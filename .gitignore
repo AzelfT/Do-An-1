@@ -1,5 +1,7 @@
 ai-service/.venv/
 ai-service/.env
 ai-service/chroma_data/
+ai-service/.vercel/
 ai-service/**/__pycache__/
 ~$*.docx
+.cong-cu/

@@ -2,30 +2,25 @@
 
 Chạy:  uvicorn app.main:app --host 127.0.0.1 --port 8001
 """
+import hmac
 import json
+import tempfile
 import time
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import config, ingest, rag
+from . import config, ingest, quotes, rag, vectorstore
 
 app = FastAPI(title="Trợ lý học tập ảo - AI Service")
 
 
 def require_key(x_internal_key: str = Header(default="")):
-    if not config.INTERNAL_KEY or x_internal_key != config.INTERNAL_KEY:
+    if not config.INTERNAL_KEY or not hmac.compare_digest(x_internal_key.encode(), config.INTERNAL_KEY.encode()):
         raise HTTPException(status_code=401, detail="Sai hoặc thiếu X-Internal-Key")
-
-
-class IngestRequest(BaseModel):
-    document_id: int
-    course_id: int
-    file_path: str
-    file_name: str = ""
 
 
 class HistoryItem(BaseModel):
@@ -44,27 +39,45 @@ class ChatRequest(BaseModel):
     system_prompt: str = ""
 
 
-@app.get("/health")
+class SuggestRequest(BaseModel):
+    course_name: str = ""
+    question: str = ""
+    chunk_ids: list[int] = Field(min_length=1, max_length=10)
+
+
+@app.get("/health", dependencies=[Depends(require_key)])
 def health():
+    try:
+        vectors, error = vectorstore.store().count(), None
+    except Exception as e:  # noqa: BLE001 - chưa có bảng / chưa nối được CSDL thì vẫn báo rõ thay vì lỗi 500
+        vectors, error = None, type(e).__name__
     return {
         "status": "ok",
         "llm_model": config.GEMINI_MODEL,
         "llm_key": bool(config.GEMINI_API_KEY),
         "embed_model": config.EMBED_MODEL,
         "rerank": config.RERANK_ENABLED,
-        "vectors": rag.collection().count(),
+        "vector_store": config.VECTOR_STORE,
+        "vectors": vectors,
+        "vector_error": error,
     }
 
 
 @app.post("/ingest", dependencies=[Depends(require_key)])
-async def ingest_document(req: IngestRequest):
-    if not Path(req.file_path).is_file():
-        raise HTTPException(status_code=400, detail=f"Không tìm thấy file: {req.file_path}")
+def ingest_document(document_id: int = Form(), course_id: int = Form(), file: UploadFile = File()):
+    """Nhận file từ Laravel (multipart) nên hai ứng dụng không cần chung ổ đĩa."""
+    name = file.filename or "tai-lieu"
+    tmp = tempfile.NamedTemporaryFile(suffix=Path(name).suffix.lower(), delete=False)
     try:
-        chunks = await run_in_threadpool(ingest.build_chunks, req.file_path, req.file_name)
-        count = await run_in_threadpool(rag.index_document, req.document_id, req.course_id, chunks)
+        with tmp:
+            while block := file.file.read(1024 * 1024):
+                tmp.write(block)
+        chunks = ingest.build_chunks(tmp.name, name)
+        count = rag.index_document(document_id, course_id, chunks)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
     return {"num_chunks": count}
 
 
@@ -95,7 +108,8 @@ def chat(req: ChatRequest):
                                     "latency_ms": int((time.time() - started) * 1000), "tokens_used": 0})
                 return
 
-            yield _sse("sources", [{"rank": i, "chunk_id": c["id"], "file": c["file"], "page": c["page"], "score": round(c["score"], 4)}
+            yield _sse("sources", [{"rank": i, "chunk_id": c["id"], "file": c["file"], "page": c["page"],
+                                    "section": c["section"], "score": round(c["score"], 4)}
                                    for i, c in enumerate(chunks, start=1)])
             system, user = rag.build_prompt(req.course_name, query, history, chunks, req.system_prompt)
             answer, tokens = "", None
@@ -104,8 +118,11 @@ def chat(req: ChatRequest):
                     answer += text
                     yield _sse("token", {"text": text})
                 tokens = usage or tokens
+            answered = not answer.strip().startswith(config.NOT_FOUND)
+            # Trích nguyên văn phần tài liệu ứng với từng [n], hiện ngay dưới câu trả lời
+            yield _sse("quotes", quotes.extract(query, answer, chunks) if answered else [])
             yield _sse("done", {
-                "answered": not answer.strip().startswith(config.NOT_FOUND),
+                "answered": answered,
                 "rewritten_query": query,
                 "latency_ms": int((time.time() - started) * 1000),
                 "tokens_used": tokens,
@@ -114,3 +131,11 @@ def chat(req: ChatRequest):
             yield _sse("error", {"message": f"AI Service lỗi: {e}"})
 
     return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+
+
+@app.post("/suggest", dependencies=[Depends(require_key)])
+def suggest(req: SuggestRequest):
+    try:
+        return {"questions": rag.suggest_questions(req.course_name, req.chunk_ids, req.question)}
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Không tạo được câu hỏi ôn tập: {e}")

@@ -11,6 +11,10 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Sau proxy (Vercel) mới nhận đúng https và tên miền; chạy trên Laragon không đặt biến này
+        if ($proxies = env('TRUSTED_PROXIES')) {
+            $middleware->trustProxies(at: $proxies);
+        }
         $middleware->alias([
             'role' => \App\Http\Middleware\EnsureRole::class,
         ]);

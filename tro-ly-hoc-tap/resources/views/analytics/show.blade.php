@@ -3,24 +3,63 @@
     <x-slot name="header">
         <x-page-header :title="'Thống kê câu hỏi · '.$course->code" :subtitle="$course->name"
                        icon="M4 20V10m6 10V4m6 16v-7m4 7H2">
-            <a href="{{ route('documents.index', $course) }}" class="rounded-lg bg-white/15 px-3 py-2 text-sm font-medium ring-1 ring-white/30 hover:bg-white/25">← Tài liệu</a>
+            @if ($courses->count() > 1)
+                <select aria-label="Chọn môn" onchange="location.href=this.value" class="rounded-lg border-0 bg-white/95 text-sm text-gray-800 focus:ring-2 focus:ring-white">
+                    @foreach ($courses as $c)
+                        <option value="{{ route('analytics.show', $c) }}" @selected($c->id === $course->id)>{{ $c->code }} – {{ $c->name }}</option>
+                    @endforeach
+                </select>
+            @endif
+            <a href="{{ route('analytics.index') }}" class="rounded-lg bg-white/15 px-3 py-2 text-sm font-medium ring-1 ring-white/30 hover:bg-white/25">Các môn</a>
         </x-page-header>
     </x-slot>
 
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-        @php($goodRate = $ratings && $ratings->total ? round($ratings->good * 100 / $ratings->total) . '%' : '—')
         <div class="grid grid-cols-2 gap-4 md:grid-cols-4">
             @foreach ([
                 ['Tổng số câu hỏi', $totalQuestions, 'text-brand-700'],
-                ['Chưa trả lời được (gần đây)', $unanswered->count(), 'text-amber-600'],
-                ['Tỷ lệ đánh giá hữu ích', $goodRate, 'text-accent-600'],
-                ['Thời gian trả lời TB', $avgLatency ? number_format($avgLatency / 1000, 1) . ' s' : '—', 'text-sky-600'],
+                ['Tài liệu chưa có thông tin', $unansweredCount, 'text-amber-600'],
+                ['Điểm đánh giá trung bình', $ratings['average'] ? number_format($ratings['average'], 1, ',').'/5' : '—', 'text-accent-600'],
+                ['Thời gian trả lời TB', $avgLatency ? number_format($avgLatency / 1000, 1, ',', '.') . ' s' : '—', 'text-sky-600'],
             ] as [$label, $value, $color])
                 <div class="card p-5">
                     <div class="text-sm text-gray-500">{{ $label }}</div>
                     <div class="mt-1 text-3xl font-bold {{ $color }}">{{ $value }}</div>
                 </div>
             @endforeach
+        </div>
+
+        <div id="danh-gia" class="card grid gap-6 p-5 lg:grid-cols-5">
+            <div class="lg:col-span-2">
+                <div class="font-semibold text-gray-800">Đánh giá của sinh viên</div>
+                <div class="mb-3 mt-1 flex items-center gap-2 text-sm text-gray-500">
+                    <x-stars :value="$ratings['average'] ?? 0" class="text-lg" /> {{ $ratings['total'] }} lượt đánh giá
+                </div>
+                <x-star-bars :stars="$ratings['stars']" :total="$ratings['total']" :course="$course" :active="$star" />
+                <p class="mt-3 text-xs text-gray-500">Bấm vào một mức sao để xem các đánh giá ở mức đó.</p>
+            </div>
+            <div class="lg:col-span-3">
+                <div class="mb-3 flex items-center justify-between gap-3">
+                    <span class="font-semibold text-gray-800">{{ $star ? "Các đánh giá {$star} sao" : 'Đánh giá gần đây' }}</span>
+                    @if ($star)<a href="{{ route('analytics.show', $course) }}#danh-gia" class="text-sm font-medium text-brand-600 hover:underline">Xem tất cả</a>@endif
+                </div>
+                <ul class="divide-y text-sm">
+                    @forelse ($reviews as $f)
+                        <li class="py-3 first:pt-0">
+                            <div class="flex items-center justify-between gap-3">
+                                <x-stars :value="$f->rating" />
+                                <span class="text-xs text-gray-400">{{ \Illuminate\Support\Carbon::parse($f->created_at)->format('d/m/Y H:i') }}</span>
+                            </div>
+                            <div class="mt-1 font-medium text-gray-800">{{ \Illuminate\Support\Str::limit($f->message->rewritten_query ?? 'Câu hỏi không còn lưu', 160) }}</div>
+                            <div class="mt-0.5 text-gray-500">{{ \Illuminate\Support\Str::limit(strip_tags(\Illuminate\Support\Str::markdown($f->message->content, ['html_input' => 'strip'])), 180) }}</div>
+                            @if ($f->comment)<div class="mt-1.5 rounded-lg bg-amber-50 px-3 py-2 text-gray-700">Góp ý: {{ $f->comment }}</div>@endif
+                        </li>
+                    @empty
+                        <li class="py-3 text-gray-400">{{ $star ? "Chưa có đánh giá {$star} sao." : 'Chưa có đánh giá nào.' }}</li>
+                    @endforelse
+                </ul>
+                <div class="mt-3">{{ $reviews->links() }}</div>
+            </div>
         </div>
 
         <div class="card p-5">

@@ -9,7 +9,7 @@ class MessageSource extends Model
 {
     public $timestamps = false;
 
-    protected $fillable = ['message_id', 'chunk_id', 'rank', 'score'];
+    protected $fillable = ['message_id', 'chunk_id', 'rank', 'score', 'file_name', 'page', 'section', 'quote'];
 
     public function chunk(): BelongsTo
     {

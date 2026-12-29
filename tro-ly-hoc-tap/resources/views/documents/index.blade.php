@@ -40,7 +40,7 @@
                 <label id="drop" class="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-gray-300 bg-slate-50 p-8 transition hover:border-brand-400 hover:bg-brand-50">
                     <svg class="h-10 w-10 text-brand-500" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
                     <span class="mt-2 font-medium text-gray-700">Kéo thả file vào đây hoặc bấm để chọn</span>
-                    <span class="mt-1 text-xs text-gray-400">PDF có lớp chữ, DOCX, PPTX, TXT, MD · tối đa 50 MB</span>
+                    <span class="mt-1 text-xs text-gray-400">PDF có lớp chữ, DOCX, PPTX, TXT, MD · tối đa {{ config('services.ai.max_upload_mb') }} MB</span>
                     <span id="file-name" class="mt-2 text-sm font-semibold text-brand-700"></span>
                     <input type="file" name="file" id="file" class="hidden" accept=".pdf,.docx,.pptx,.txt,.md" required>
                 </label>
@@ -70,7 +70,7 @@
                                         <span class="font-medium text-gray-800">{{ $d->original_name }}</span>
                                     </div>
                                 </td>
-                                <td class="px-5 py-3 text-gray-600">{{ $d->uploader->name }}</td>
+                                <td class="px-5 py-3 text-gray-600">{{ $d->uploader?->name ?? 'Tài khoản đã xóa' }}</td>
                                 <td class="px-5 py-3 text-gray-600">{{ $d->created_at->format('d/m/Y H:i') }}</td>
                                 <td class="px-5 py-3"><span class="status" data-status="{{ $d->status }}" title="{{ $d->error_message }}"></span></td>
                                 <td class="chunks px-5 py-3 text-right">{{ $d->num_chunks }}</td>
@@ -132,7 +132,8 @@
             const drop = document.getElementById('drop');
             input.addEventListener('change', () => {
                 const f = input.files[0];
-                if (f && f.size > 50 * 1024 * 1024) { alert('File tối đa 50 MB.'); input.value = ''; }
+                const maxMb = {{ config('services.ai.max_upload_mb') }};
+                if (f && f.size > maxMb * 1024 * 1024) { alert(`File tối đa ${maxMb} MB.`); input.value = ''; }
                 document.getElementById('file-name').textContent = input.files[0]?.name || '';
             });
             drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('border-brand-500'); });

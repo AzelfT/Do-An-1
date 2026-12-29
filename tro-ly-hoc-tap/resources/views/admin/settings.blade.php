@@ -19,7 +19,7 @@
                         </div>
                     @endforeach
                 </div>
-                <p class="mt-2 text-xs text-gray-500">Rerank: {{ ($health['rerank'] ?? false) ? 'bật' : 'tắt' }}. Model và kích thước đoạn đổi trong ai-service/.env.</p>
+                <p class="mt-2 text-xs text-gray-500">Rerank: {{ ($health['rerank'] ?? false) ? 'bật' : 'tắt' }}. Lưu vector: {{ ($health['vector_store'] ?? 'chroma') === 'mysql' ? 'MySQL' : 'ChromaDB' }}. Model và kích thước đoạn đổi trong biến môi trường của AI Service.</p>
             @else
                 <div class="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">Không kết nối được AI Service tại {{ config('services.ai.url') }}. Hãy chạy start-ai-service.bat.</div>
             @endif

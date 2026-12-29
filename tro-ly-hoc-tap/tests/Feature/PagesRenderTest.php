@@ -30,6 +30,8 @@ class PagesRenderTest extends TestCase
         $this->actingAs($student)->get("/chat/{$conversation->id}")->assertOk()->assertSee('Hỏi thử');
         $this->actingAs($lecturer)->get("/documents/{$course->id}")->assertOk();
         $this->actingAs($lecturer)->get("/courses/{$course->id}/analytics")->assertOk();
+        $this->actingAs($lecturer)->get('/analytics')->assertOk()->assertSee('CTDL');
+        $this->actingAs($admin)->get('/analytics')->assertOk()->assertSee('CTDL');
         $this->actingAs($admin)->get('/admin/courses')->assertOk()->assertSee('Vai trò trong môn');
         $this->actingAs($admin)->get('/admin/users')->assertOk();
         $this->actingAs($admin)->get('/admin/settings')->assertOk();

@@ -1,0 +1,6 @@
+# Chạy trên máy cá nhân (Laragon): thêm ChromaDB và mô hình embedding / rerank cục bộ.
+# Phiên bản đã chạy thử trên Python 3.13, Windows 11
+-r requirements.txt
+chromadb==1.5.9
+sentence-transformers==6.3.0
+torch==2.15.0

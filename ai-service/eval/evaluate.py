@@ -22,17 +22,12 @@ from app import config, db, rag  # noqa: E402
 HERE = Path(__file__).resolve().parent
 
 
-def vector_ids(course_id: int, query: str, k: int) -> list[int]:
-    res = rag.collection().query(query_embeddings=[rag.embed_query(query)], n_results=k, where={"course_id": course_id})
-    return [int(x) for x in (res["ids"][0] if res["ids"] else [])]
-
-
 def ranked(course_id: int, query: str, mode: str, k: int) -> list[int]:
     if mode == "vector":
-        return vector_ids(course_id, query, k)
+        return rag.vector_search(course_id, query, k)
     if mode == "fulltext":
         return db.fulltext_search(course_id, query, k)
-    return rag.rrf([vector_ids(course_id, query, k), db.fulltext_search(course_id, query, k)])[:k]
+    return rag.rrf([rag.vector_search(course_id, query, k), db.fulltext_search(course_id, query, k)])[:k]
 
 
 def first_hit(ids: list[int], contents: dict[int, dict], phrase: str) -> int | None:

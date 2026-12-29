@@ -1,11 +1,11 @@
-# Phiên bản đã chạy thử trên Python 3.13 (Laragon), Windows 11
+# Thư viện lõi, đủ để chạy trên Vercel (EMBED_MODEL=gemini-..., VECTOR_STORE=mysql).
+# Chạy trên máy cá nhân với mô hình cục bộ: cài requirements-local.txt
 fastapi==0.165.0
 uvicorn[standard]==0.54.0
 python-dotenv==1.2.4
+python-multipart==0.0.37
 pymysql==1.2.4
-chromadb==1.5.9
-sentence-transformers==6.3.0
-torch==2.15.0
+numpy==2.6.0
 google-genai==3.6.1
 pymupdf==2.2
 python-docx==1.2.0

@@ -12,6 +12,25 @@
     @apply inline-flex items-center gap-1 rounded-full border border-gray-200 bg-white px-2.5 py-0.5 text-gray-600 hover:border-accent-400 hover:text-accent-700;
 }
 
+/* Trích đoạn nguồn dưới câu trả lời */
+.quotes { @apply mt-2 rounded-xl bg-white p-3 text-sm ring-1 ring-gray-200; }
+.quotes summary { @apply cursor-pointer text-xs font-semibold uppercase tracking-wide text-gray-500; }
+.quote { @apply mt-3; }
+.quote blockquote { @apply whitespace-pre-wrap italic text-gray-700; }
+.quote figcaption { @apply mt-1 text-xs text-gray-500; }
+.cite-open { @apply ms-2 font-semibold text-accent-600 hover:underline; }
+#source-body mark { @apply rounded bg-amber-100 px-0.5 text-gray-900; }
+
+/* Đánh giá sao: rê chuột tô sáng tới sao đang chỉ */
+.stars { @apply inline-flex text-xl leading-none; }
+.star { @apply px-0.5 text-gray-300 transition-colors; }
+.star.on { @apply text-amber-500; }
+.stars:hover .star { @apply text-amber-400; }
+.stars .star:hover ~ .star { @apply text-gray-300; }
+.comment-form:not(.hidden) { @apply flex; }
+.suggest-btn { @apply font-semibold text-brand-600 hover:underline disabled:text-gray-400 disabled:no-underline; }
+.ask-chip { @apply rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-left text-sm text-gray-700 hover:border-brand-300 hover:bg-brand-50; }
+
 /* Ba chấm "đang trả lời" */
 .typing { @apply inline-flex gap-1; }
 .typing i { @apply block h-1.5 w-1.5 rounded-full bg-brand-400; animation: typing 1s infinite ease-in-out; }

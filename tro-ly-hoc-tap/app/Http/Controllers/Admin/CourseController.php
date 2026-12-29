@@ -5,9 +5,12 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Course;
 use App\Models\User;
+use App\Services\AiServiceClient;
+use App\Services\DocumentStorage;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class CourseController extends Controller
 {
@@ -59,8 +62,20 @@ class CourseController extends Controller
         return back()->with('status', 'Đã cập nhật môn học.');
     }
 
-    public function destroy(Course $course)
+    /** Xóa môn: dọn luôn vector và file gốc của từng tài liệu, không để lại dữ liệu mồ côi. */
+    public function destroy(Course $course, AiServiceClient $ai, DocumentStorage $files)
     {
+        foreach ($course->documents as $document) {
+            try {
+                $ai->deleteDocument($document->id);
+            } catch (Throwable $e) {
+                report($e);
+
+                return back()->withErrors(['course' => 'Chưa xóa được môn vì AI Service chưa chạy nên không dọn được vector.']);
+            }
+            $files->delete($document);
+            $document->delete();
+        }
         $course->delete();
 
         return back()->with('status', 'Đã xóa môn học.');

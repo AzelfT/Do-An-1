@@ -1,0 +1,17 @@
+# Có file này thì Vercel bỏ qua .gitignore, nên phải liệt kê lại những gì không được tải lên
+/vendor
+/node_modules
+.env
+.env.*
+/tests
+/storage/logs
+/storage/framework/views/*.php
+/storage/app/private/documents
+/public/index.php
+/public/.htaccess
+/public/hot
+/public/storage
+/bootstrap/cache/*.php
+/phpunit.xml
+/README.md
+*.log

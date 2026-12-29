@@ -37,6 +37,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::delete('/conversations/{conversation}', [ChatController::class, 'destroy'])->name('conversations.destroy');
     Route::post('/conversations/{conversation}/messages', [ChatController::class, 'send'])->name('messages.send');
     Route::post('/messages/{message}/feedback', [ChatController::class, 'feedback'])->name('messages.feedback');
+    Route::post('/messages/{message}/suggestions', [ChatController::class, 'suggestions'])->name('messages.suggestions');
     Route::get('/chunks/{chunk}', [ChatController::class, 'chunk'])->name('chunks.show');
 
     // Giảng viên (admin cũng dùng được)
@@ -46,6 +47,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/courses/{course}/documents', [DocumentController::class, 'store'])->name('documents.store');
         Route::post('/documents/{document}/reindex', [DocumentController::class, 'reindex'])->name('documents.reindex');
         Route::delete('/documents/{document}', [DocumentController::class, 'destroy'])->name('documents.destroy');
+        Route::get('/analytics', [AnalyticsController::class, 'index'])->name('analytics.index');
         Route::get('/courses/{course}/analytics', [AnalyticsController::class, 'show'])->name('analytics.show');
     });
 

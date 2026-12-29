@@ -6,8 +6,8 @@ use App\Jobs\IndexDocumentJob;
 use App\Models\Course;
 use App\Models\Document;
 use App\Services\AiServiceClient;
+use App\Services\DocumentStorage;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
 use Throwable;
 
 class DocumentController extends Controller
@@ -38,12 +38,13 @@ class DocumentController extends Controller
         return $course->documents()->get(['id', 'status', 'num_chunks', 'error_message']);
     }
 
-    public function store(Request $request, Course $course)
+    public function store(Request $request, Course $course, DocumentStorage $files)
     {
         abort_unless($request->user()->teaches($course), 403);
+        $maxMb = config('services.ai.max_upload_mb');
         $request->validate([
-            'file' => 'required|file|max:51200|mimes:pdf,docx,pptx,txt,md',
-        ], ['file.mimes' => 'Chỉ hỗ trợ PDF, DOCX, PPTX, TXT, MD.', 'file.max' => 'File tối đa 50 MB.']);
+            'file' => 'required|file|max:'.($maxMb * 1024).'|mimes:pdf,docx,pptx,txt,md',
+        ], ['file.mimes' => 'Chỉ hỗ trợ PDF, DOCX, PPTX, TXT, MD.', 'file.max' => "File tối đa {$maxMb} MB."]);
 
         $file = $request->file('file');
         $hash = hash_file('sha256', $file->getRealPath());
@@ -52,15 +53,14 @@ class DocumentController extends Controller
         }
 
         $ext = strtolower($file->getClientOriginalExtension());
-        $path = $file->storeAs("documents/{$course->id}", $hash.'.'.$ext, 'local');
-
         $document = $course->documents()->create([
             'uploaded_by' => $request->user()->id,
             'original_name' => $file->getClientOriginalName(),
-            'file_path' => $path,
+            'file_path' => $files->path($course, $hash, $ext),
             'file_type' => $ext,
             'file_hash' => $hash,
         ]);
+        $files->put($document, $file);
         IndexDocumentJob::dispatch($document);
 
         return redirect()->route('documents.index', $course)->with('status', 'Đã tải lên, tài liệu đang được xử lý.');
@@ -69,14 +69,14 @@ class DocumentController extends Controller
     public function reindex(Request $request, Document $document)
     {
         abort_unless($request->user()->teaches($document->course), 403);
-        $document->chunks()->delete();
-        $document->update(['status' => 'pending', 'num_chunks' => 0, 'error_message' => null]);
+        // Đoạn cũ vẫn dùng được cho tới khi AI Service tạo xong đoạn mới
+        $document->update(['status' => 'pending', 'error_message' => null]);
         IndexDocumentJob::dispatch($document);
 
         return back()->with('status', 'Đã đưa tài liệu vào hàng đợi xử lý lại.');
     }
 
-    public function destroy(Request $request, Document $document, AiServiceClient $ai)
+    public function destroy(Request $request, Document $document, AiServiceClient $ai, DocumentStorage $files)
     {
         abort_unless($request->user()->teaches($document->course), 403);
         try {
@@ -85,7 +85,7 @@ class DocumentController extends Controller
             report($e);
             return back()->withErrors(['file' => 'Không xóa được vector vì AI Service chưa chạy.']);
         }
-        Storage::disk('local')->delete($document->file_path);
+        $files->delete($document);
         $document->delete();
 
         return back()->with('status', 'Đã xóa tài liệu.');

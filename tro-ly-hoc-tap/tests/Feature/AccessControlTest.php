@@ -62,10 +62,16 @@ class AccessControlTest extends TestCase
         $course = $this->course();
         $student = User::factory()->create(['role' => 'student']);
         $conversation = Conversation::create(['user_id' => $student->id, 'course_id' => $course->id, 'title' => 'x']);
-        $conversation->messages()->create(['role' => 'user', 'content' => 'câu 1']);
-        $conversation->messages()->create(['role' => 'user', 'content' => 'câu 2']);
+        \App\Models\DailyUsage::record($student);
+        \App\Models\DailyUsage::record($student);
 
         $this->actingAs($student)->postJson("/conversations/{$conversation->id}/messages", ['content' => 'câu 3'])
+            ->assertStatus(429);
+
+        // Xóa hội thoại rồi hỏi ở hội thoại mới vẫn bị chặn
+        $conversation->delete();
+        $new = Conversation::create(['user_id' => $student->id, 'course_id' => $course->id, 'title' => 'y']);
+        $this->actingAs($student)->postJson("/conversations/{$new->id}/messages", ['content' => 'câu 3'])
             ->assertStatus(429);
     }
 

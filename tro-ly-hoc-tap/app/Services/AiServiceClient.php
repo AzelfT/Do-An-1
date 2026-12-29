@@ -3,7 +3,10 @@
 namespace App\Services;
 
 use GuzzleHttp\Client;
+use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Exception\RequestException;
 use Psr\Http\Message\StreamInterface;
+use Throwable;
 
 /**
  * Gọi AI Service (Python FastAPI) qua HTTP nội bộ.
@@ -22,14 +25,17 @@ class AiServiceClient
         ]);
     }
 
-    /** Nạp một tài liệu: trích xuất, chia đoạn, tạo embedding. Trả về số chunk. */
-    public function ingest(int $documentId, int $courseId, string $absolutePath, string $fileName): int
+    /**
+     * Nạp một tài liệu: trích xuất, chia đoạn, tạo embedding. Trả về số chunk.
+     *
+     * @param  resource|string  $content
+     */
+    public function ingest(int $documentId, int $courseId, $content, string $fileName): int
     {
-        $res = $this->http->post('ingest', ['json' => [
-            'document_id' => $documentId,
-            'course_id' => $courseId,
-            'file_path' => $absolutePath,
-            'file_name' => $fileName,
+        $res = $this->http->post('ingest', ['multipart' => [
+            ['name' => 'document_id', 'contents' => (string) $documentId],
+            ['name' => 'course_id', 'contents' => (string) $courseId],
+            ['name' => 'file', 'contents' => $content, 'filename' => $fileName],
         ]]);
 
         return (int) json_decode((string) $res->getBody(), true)['num_chunks'];
@@ -51,6 +57,34 @@ class AiServiceClient
         ]);
 
         return $res->getBody();
+    }
+
+    /** Sinh câu hỏi ôn tập từ các đoạn đã dùng để trả lời (FR13). */
+    public function suggest(string $courseName, string $question, array $chunkIds): array
+    {
+        $res = $this->http->post('suggest', ['json' => [
+            'course_name' => $courseName,
+            'question' => $question,
+            'chunk_ids' => $chunkIds,
+        ], 'timeout' => 60]);
+
+        return json_decode((string) $res->getBody(), true)['questions'] ?? [];
+    }
+
+    /** Lý do lỗi dễ đọc cho giảng viên, thay cho thông báo HTTP thô của Guzzle. */
+    public static function reason(Throwable $e): string
+    {
+        if ($e instanceof ConnectException) {
+            return 'Không kết nối được AI Service.';
+        }
+        if ($e instanceof RequestException && $e->hasResponse()) {
+            $detail = json_decode((string) $e->getResponse()->getBody(), true)['detail'] ?? null;
+            if (is_string($detail)) {
+                return $detail;
+            }
+        }
+
+        return $e->getMessage();
     }
 
     public function health(): array

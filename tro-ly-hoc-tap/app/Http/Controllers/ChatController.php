@@ -5,11 +5,14 @@ namespace App\Http\Controllers;
 use App\Models\Chunk;
 use App\Models\Conversation;
 use App\Models\Course;
+use App\Models\DailyUsage;
 use App\Models\Feedback;
 use App\Models\Message;
 use App\Models\MessageSource;
 use App\Models\Setting;
+use App\Models\User;
 use App\Services\AiServiceClient;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Throwable;
@@ -22,7 +25,7 @@ class ChatController extends Controller
         $user = $request->user();
         if ($conversation) {
             abort_unless($conversation->user_id === $user->id, 403);
-            $conversation->load('messages.sources.chunk.document', 'messages.feedback', 'course');
+            $conversation->load('messages.sources', 'messages.feedback', 'course');
         }
 
         return view('chat.index', [
@@ -62,6 +65,16 @@ class ChatController extends Controller
         return redirect()->route('chat.index');
     }
 
+    /** Giới hạn số lượt hỏi mỗi ngày để kiểm soát chi phí LLM (UC02 luồng 2a, NFR09). Trả về lỗi 429 khi đã hết lượt. */
+    private function overDailyLimit(User $user): ?JsonResponse
+    {
+        $limit = (int) Setting::get('rag.daily_limit');
+
+        return $limit > 0 && DailyUsage::today($user) >= $limit
+            ? response()->json(['message' => "Bạn đã hỏi đủ {$limit} câu trong hôm nay. Vui lòng quay lại vào ngày mai."], 429)
+            : null;
+    }
+
     /**
      * Gửi câu hỏi: lưu tin nhắn, gọi AI Service và chuyển tiếp luồng SSE tới trình duyệt.
      * Khi luồng kết thúc thì lưu câu trả lời và các nguồn trích dẫn.
@@ -71,15 +84,10 @@ class ChatController extends Controller
         abort_unless($conversation->user_id === $request->user()->id, 403);
         $data = $request->validate(['content' => 'required|string|max:2000']);
 
-        // Giới hạn số câu hỏi mỗi ngày để kiểm soát chi phí LLM (UC02 luồng 2a, NFR09)
-        $dailyLimit = (int) Setting::get('rag.daily_limit');
-        if ($dailyLimit > 0) {
-            $asked = Message::where('role', 'user')->where('created_at', '>=', today())
-                ->whereHas('conversation', fn ($q) => $q->where('user_id', $request->user()->id))->count();
-            if ($asked >= $dailyLimit) {
-                return response()->json(['message' => "Bạn đã hỏi đủ {$dailyLimit} câu trong hôm nay. Vui lòng quay lại vào ngày mai."], 429);
-            }
+        if ($error = $this->overDailyLimit($request->user())) {
+            return $error;
         }
+        DailyUsage::record($request->user());
 
         $limit = (int) Setting::get('rag.history_messages');
         $history = $conversation->messages()->latest('id')->take($limit)->get()->reverse()
@@ -101,16 +109,17 @@ class ChatController extends Controller
 
         return response()->stream(function () use ($ai, $payload, $conversation) {
             @set_time_limit(300);
-            while (ob_get_level() > 0) {
-                ob_end_flush();
-            }
             $send = function (string $event, array $data) {
                 echo "event: {$event}\ndata: ".json_encode($data, JSON_UNESCAPED_UNICODE)."\n\n";
+                if (ob_get_level() > 0) {
+                    ob_flush();
+                }
                 flush();
             };
 
             $answer = '';
             $sources = [];
+            $quotes = [];
             $done = [];
             $failed = false;
             try {
@@ -129,6 +138,7 @@ class ChatController extends Controller
                             match ($event) {
                                 'token' => $answer .= $json['text'] ?? '',
                                 'sources' => $sources = $json,
+                                'quotes' => $quotes = $json,
                                 'done' => $done = $json,
                                 'error' => $failed = true,
                                 default => null,
@@ -157,12 +167,22 @@ class ChatController extends Controller
                 'latency_ms' => $done['latency_ms'] ?? null,
                 'tokens_used' => $done['tokens_used'] ?? null,
             ]);
+            // Lưu bản chụp tên file, trang và trích đoạn: nguồn vẫn xem được khi tài liệu bị xử lý lại hoặc xóa
+            $quoteByRank = array_column($quotes, 'quote', 'rank');
+            $existing = Chunk::whereKey(array_column($sources, 'chunk_id'))->pluck('id')->all();
             foreach ($sources as $s) {
-                if (Chunk::whereKey($s['chunk_id'])->exists()) {
-                    MessageSource::create(['message_id' => $message->id, 'chunk_id' => $s['chunk_id'], 'rank' => $s['rank'], 'score' => $s['score'] ?? 0]);
-                }
+                MessageSource::create([
+                    'message_id' => $message->id,
+                    'chunk_id' => in_array($s['chunk_id'], $existing) ? $s['chunk_id'] : null,
+                    'rank' => $s['rank'],
+                    'score' => $s['score'] ?? 0,
+                    'file_name' => $s['file'] ?? null,
+                    'page' => $s['page'] ?? null,
+                    'section' => $s['section'] ?? null,
+                    'quote' => $quoteByRank[$s['rank']] ?? null,
+                ]);
             }
-            $send('done', ['message_id' => $message->id, 'answered' => $message->answered]);
+            $send('done', ['message_id' => $message->id, 'answered' => $message->answered, 'title' => $conversation->title]);
         }, 200, [
             'Content-Type' => 'text/event-stream; charset=UTF-8',
             'Cache-Control' => 'no-cache',
@@ -173,11 +193,39 @@ class ChatController extends Controller
     public function feedback(Request $request, Message $message)
     {
         abort_unless($message->conversation->user_id === $request->user()->id && $message->role === 'assistant', 403);
-        $data = $request->validate(['rating' => 'required|in:1,-1', 'comment' => 'nullable|string|max:1000']);
+        $data = $request->validate([
+            'rating' => 'required|integer|between:1,5',
+            'comment' => 'nullable|string|max:1000',
+        ], ['rating.between' => 'Đánh giá phải từ 1 đến 5 sao.']);
 
         Feedback::updateOrCreate(['message_id' => $message->id], $data + ['user_id' => $request->user()->id]);
 
         return response()->json(['ok' => true]);
+    }
+
+    /** Câu hỏi ôn tập sinh từ các đoạn đã dùng cho câu trả lời (FR13); mỗi lần bấm tính một lượt hỏi. */
+    public function suggestions(Request $request, Message $message, AiServiceClient $ai)
+    {
+        abort_unless($message->conversation->user_id === $request->user()->id && $message->role === 'assistant', 403);
+        $sources = $message->sources->whereNotNull('chunk_id');
+        $chunkIds = ($sources->whereNotNull('quote')->isEmpty() ? $sources : $sources->whereNotNull('quote'))->pluck('chunk_id');
+        if (! $message->answered || $chunkIds->isEmpty()) {
+            return response()->json(['message' => 'Câu trả lời này không có đoạn tài liệu để tạo câu hỏi ôn tập.'], 422);
+        }
+        if ($error = $this->overDailyLimit($request->user())) {
+            return $error;
+        }
+        DailyUsage::record($request->user());
+
+        try {
+            $questions = $ai->suggest($message->conversation->course->name, (string) $message->rewritten_query, $chunkIds->take(5)->values()->all());
+        } catch (Throwable $e) {
+            report($e);
+
+            return response()->json(['message' => 'Chưa tạo được câu hỏi ôn tập, bạn thử lại sau.'], 502);
+        }
+
+        return response()->json(['questions' => $questions]);
     }
 
     /** Nội dung đoạn nguồn khi bấm vào trích dẫn [n]. */
